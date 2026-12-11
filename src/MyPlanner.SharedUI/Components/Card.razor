@@ -1,0 +1,23 @@
+<section class="card @CssClass">
+    @if (!string.IsNullOrEmpty(Title))
+    {
+        <header class="card__header">
+            <h2 class="card__title">@Title</h2>
+            @if (!string.IsNullOrEmpty(Badge))
+            {
+                <span class="badge">@Badge</span>
+            }
+        </header>
+    }
+    @ChildContent
+</section>
+
+@code {
+    [Parameter] public string? Title { get; set; }
+
+    [Parameter] public string? Badge { get; set; }
+
+    [Parameter] public string? CssClass { get; set; }
+
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

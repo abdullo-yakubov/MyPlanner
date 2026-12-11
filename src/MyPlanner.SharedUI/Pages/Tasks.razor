@@ -1,0 +1,17 @@
+@page "/tasks"
+
+<header class="page-header">
+    <h1>Задачи</h1>
+</header>
+
+<StateView Kind="StateKind.Empty" Title="Раздел запланирован на V0.2.0" Message="Задачи пока нельзя создавать." />
+
+<FabButton Label="Быстрое добавление" OnClick="() => _sheetOpen = true" />
+
+<BottomSheet IsOpen="_sheetOpen" Title="Быстрое добавление" OnClose="() => _sheetOpen = false">
+    <p>Добавление задач появится в V0.2.0.</p>
+</BottomSheet>
+
+@code {
+    private bool _sheetOpen;
+}

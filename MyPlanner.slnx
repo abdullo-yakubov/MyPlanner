@@ -1,0 +1,16 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/MyPlanner.Domain/MyPlanner.Domain.csproj" />
+    <Project Path="src/MyPlanner.Application/MyPlanner.Application.csproj" />
+    <Project Path="src/MyPlanner.Infrastructure/MyPlanner.Infrastructure.csproj" />
+    <Project Path="src/MyPlanner.SharedUI/MyPlanner.SharedUI.csproj" />
+    <Project Path="src/MyPlanner.Mobile/MyPlanner.Mobile.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MyPlanner.DomainTests/MyPlanner.DomainTests.csproj" />
+    <Project Path="tests/MyPlanner.UnitTests/MyPlanner.UnitTests.csproj" />
+    <Project Path="tests/MyPlanner.IntegrationTests/MyPlanner.IntegrationTests.csproj" />
+    <Project Path="tests/MyPlanner.ArchitectureTests/MyPlanner.ArchitectureTests.csproj" />
+    <Project Path="tests/MyPlanner.ComponentTests/MyPlanner.ComponentTests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>MyPlanner.Domain</RootNamespace>
+    <AssemblyName>MyPlanner.Domain</AssemblyName>
+  </PropertyGroup>
+
+</Project>

@@ -1,0 +1,46 @@
+# Build output
+[Bb]in/
+[Oo]bj/
+[Ll]og/
+[Ll]ogs/
+*.binlog
+TestResults/
+coverage/
+*.trx
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.DotSettings.user
+
+# NuGet
+*.nupkg
+project.lock.json
+project.fragment.lock.json
+artifacts/
+
+# .NET / MAUI generated
+**/Platforms/**/*.g.cs
+**/Resources/*.designer.cs
+
+# Local data and secrets (never commit)
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+.env
+.env.*
+*.pfx
+*.p12
+*.keystore
+*.jks
+appsettings.*.local.json
+secrets.json
+.claude/settings.local.json
+
+# OS
+Thumbs.db
+Desktop.ini

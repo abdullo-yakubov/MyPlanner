@@ -1,0 +1,16 @@
+{
+  "solution": {
+    "path": "MyPlanner.slnx",
+    "projects": [
+      "src/MyPlanner.Domain/MyPlanner.Domain.csproj",
+      "src/MyPlanner.Application/MyPlanner.Application.csproj",
+      "src/MyPlanner.Infrastructure/MyPlanner.Infrastructure.csproj",
+      "src/MyPlanner.SharedUI/MyPlanner.SharedUI.csproj",
+      "tests/MyPlanner.DomainTests/MyPlanner.DomainTests.csproj",
+      "tests/MyPlanner.UnitTests/MyPlanner.UnitTests.csproj",
+      "tests/MyPlanner.IntegrationTests/MyPlanner.IntegrationTests.csproj",
+      "tests/MyPlanner.ArchitectureTests/MyPlanner.ArchitectureTests.csproj",
+      "tests/MyPlanner.ComponentTests/MyPlanner.ComponentTests.csproj"
+    ]
+  }
+}

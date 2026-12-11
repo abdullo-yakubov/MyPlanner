@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <!-- Имена тестов вида Method_condition_result намеренно используют подчёркивания. -->
+    <NoWarn>$(NoWarn);CA1707</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\MyPlanner.Domain\MyPlanner.Domain.csproj" />
+    <ProjectReference Include="..\..\src\MyPlanner.Application\MyPlanner.Application.csproj" />
+    <ProjectReference Include="..\..\src\MyPlanner.Infrastructure\MyPlanner.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\MyPlanner.SharedUI\MyPlanner.SharedUI.csproj" />
+  </ItemGroup>
+
+</Project>

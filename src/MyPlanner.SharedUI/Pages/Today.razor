@@ -1,0 +1,43 @@
+@page "/"
+@using System.Globalization
+@inject ProfileService Profiles
+@inject IConnectivityService Connectivity
+@inject TimeProvider Time
+
+<header class="page-header">
+    <p class="page-header__eyebrow">@_date</p>
+    <h1>@_greeting</h1>
+</header>
+
+@if (!Connectivity.IsOnline)
+{
+    <StateView Kind="StateKind.Offline" Title="Нет сети" Message="Локальные данные доступны без интернета." />
+}
+
+<div class="bento">
+    <Card Title="Задачи" Badge="V0.2.0" CssClass="bento__wide">
+        <p>Запланировано: планы на день, повторы и приоритеты.</p>
+    </Card>
+    <Card Title="Намаз" Badge="V0.3.0">
+        <p>Запланировано: время намаза.</p>
+    </Card>
+    <Card Title="Погода" Badge="V0.3.0">
+        <p>Запланировано: прогноз на день.</p>
+    </Card>
+</div>
+
+@code {
+    private string _greeting = "Здравствуйте";
+    private string _date = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _date = Time.GetLocalNow().ToString("dddd, d MMMM", CultureInfo.GetCultureInfo("ru-RU"));
+
+        var profile = await Profiles.GetAsync(CancellationToken.None);
+        if (profile is { IsSuccess: true, Value: { } user })
+        {
+            _greeting = $"Здравствуйте, {user.DisplayName}";
+        }
+    }
+}

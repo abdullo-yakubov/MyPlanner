@@ -1,0 +1,61 @@
+@implements IDisposable
+@inject NavigationManager Navigation
+
+<nav class="bottom-nav" aria-label="Основная навигация" style="--active-index: @_activeIndex">
+    <span class="bottom-nav__indicator" aria-hidden="true"></span>
+    @for (var i = 0; i < Tabs.Length; i++)
+    {
+        var tab = Tabs[i];
+        var active = i == _activeIndex;
+        <a class="bottom-nav__item @(active ? "is-active" : null)" href="@tab.Href" aria-current="@(active ? "page" : null)">
+            <svg class="bottom-nav__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="@tab.Icon" /></svg>
+            <span>@tab.Title</span>
+        </a>
+    }
+</nav>
+
+@code {
+    private sealed record Tab(string Href, string Title, string Icon);
+
+    private static readonly Tab[] Tabs =
+    [
+        new("", "Сегодня", "M4 11l8-7 8 7v9h-5v-6H9v6H4z"),
+        new("tasks", "Задачи", "M5 12l4 4 10-10M4 20h16"),
+        new("timer", "Таймер", "M12 7v6l4 2M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM9 2h6"),
+        new("prayer", "Намаз", "M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.500z"),
+        new("more", "Ещё", "M5 12h.01M12 12h.01M19 12h.01"),
+    ];
+
+    // Страницы, открываемые из вкладки «Ещё».
+    private static readonly string[] MoreRoutes = ["more", "settings", "profile"];
+
+    private int _activeIndex;
+
+    protected override void OnInitialized()
+    {
+        _activeIndex = ResolveIndex(Navigation.Uri);
+        Navigation.LocationChanged += OnLocationChanged;
+    }
+
+    private int ResolveIndex(string uri)
+    {
+        var path = Navigation.ToBaseRelativePath(uri);
+        var segment = path.Split('/', '?', '#')[0];
+
+        if (MoreRoutes.Contains(segment, StringComparer.OrdinalIgnoreCase))
+        {
+            return Tabs.Length - 1;
+        }
+
+        var index = Array.FindIndex(Tabs, tab => string.Equals(tab.Href, segment, StringComparison.OrdinalIgnoreCase));
+        return Math.Max(index, 0);
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs args)
+    {
+        _activeIndex = ResolveIndex(args.Location);
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose() => Navigation.LocationChanged -= OnLocationChanged;
+}

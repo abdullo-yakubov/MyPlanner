@@ -1,0 +1,152 @@
+@page "/settings"
+@inject SettingsService SettingsService
+@inject PinService Pins
+@inject AppearanceState Appearance
+
+<header class="page-header">
+    <h1>Настройки</h1>
+</header>
+
+<Card Title="Оформление">
+    <div class="form">
+        <fieldset class="segmented">
+            <legend>Тема</legend>
+            @foreach (var (mode, title) in Themes)
+            {
+                <button type="button" class="segmented__option" data-theme-option="@mode"
+                        aria-pressed="@(Appearance.Current.Theme == mode ? "true" : "false")"
+                        @onclick="() => SaveAsync(mode, Appearance.Current.AutoLockMinutes, Appearance.Current.ReducedMotion)">
+                    @title
+                </button>
+            }
+        </fieldset>
+        <label class="field field--inline">
+            <span>Меньше анимаций</span>
+            <input type="checkbox" checked="@Appearance.Current.ReducedMotion"
+                   @onchange="e => SaveAsync(Appearance.Current.Theme, Appearance.Current.AutoLockMinutes, e.Value is true)" />
+        </label>
+        @if (_settingsError is not null)
+        {
+            <p class="form__error" role="alert">@_settingsError</p>
+        }
+    </div>
+</Card>
+
+<Card Title="Безопасность">
+    <div class="form">
+        <label class="field">
+            <span>Автоблокировка</span>
+            <select value="@Appearance.Current.AutoLockMinutes" @onchange="ChangeAutoLockAsync">
+                @foreach (var minutes in AutoLockChoices)
+                {
+                    <option value="@minutes">Через @minutes мин</option>
+                }
+            </select>
+        </label>
+    </div>
+
+    <form class="form" @onsubmit="SavePinAsync">
+        @if (_hasPin)
+        {
+            <label class="field">
+                <span>Текущий PIN-код</span>
+                <input id="current-pin" type="password" inputmode="numeric" autocomplete="off" maxlength="8"
+                       @bind="_currentPin" @bind:event="oninput" />
+            </label>
+        }
+        <label class="field">
+            <span>Новый PIN-код (4–8 цифр)</span>
+            <input id="new-pin" type="password" inputmode="numeric" autocomplete="off" maxlength="8"
+                   @bind="_newPin" @bind:event="oninput" />
+        </label>
+        @if (_pinMessage is not null)
+        {
+            <p class="@(_pinError ? "form__error" : "form__success")" role="@(_pinError ? "alert" : "status")">@_pinMessage</p>
+        }
+        <button type="submit" class="button">@(_hasPin ? "Изменить PIN" : "Включить PIN")</button>
+    </form>
+</Card>
+
+<Card Title="Биометрия" Badge="Запланировано">
+    <p>Вход по отпечатку пальца пока не реализован. Приложение защищается только PIN-кодом.</p>
+</Card>
+
+@code {
+    private static readonly (ThemeMode Mode, string Title)[] Themes =
+    [
+        (ThemeMode.System, "Системная"),
+        (ThemeMode.Light, "Светлая"),
+        (ThemeMode.Dark, "Тёмная"),
+    ];
+
+    private static readonly int[] AutoLockChoices = [1, 5, 15, 30, 60];
+
+    private bool _hasPin;
+    private bool _pinError;
+    private string _currentPin = string.Empty;
+    private string _newPin = string.Empty;
+    private string? _pinMessage;
+    private string? _settingsError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _hasPin = await Pins.HasPinAsync(CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _pinError = true;
+            _pinMessage = "Защищённое хранилище недоступно.";
+        }
+    }
+
+    private Task ChangeAutoLockAsync(ChangeEventArgs args) =>
+        int.TryParse(args.Value?.ToString(), out var minutes)
+            ? SaveAsync(Appearance.Current.Theme, minutes, Appearance.Current.ReducedMotion)
+            : Task.CompletedTask;
+
+    private async Task SaveAsync(ThemeMode theme, int autoLockMinutes, bool reducedMotion)
+    {
+        var saved = await SettingsService.UpdateAsync(theme, autoLockMinutes, reducedMotion, CancellationToken.None);
+        _settingsError = saved.IsFailure ? saved.Error.Message : null;
+        if (saved.IsSuccess)
+        {
+            Appearance.Apply(saved.Value);
+        }
+    }
+
+    private async Task SavePinAsync()
+    {
+        _pinError = true;
+
+        if (_hasPin)
+        {
+            var verified = await Pins.VerifyAsync(_currentPin, CancellationToken.None);
+            _currentPin = string.Empty;
+            if (verified.IsFailure)
+            {
+                _pinMessage = verified.Error.Message;
+                return;
+            }
+
+            if (!verified.Value)
+            {
+                _pinMessage = "Текущий PIN-код неверен.";
+                return;
+            }
+        }
+
+        var saved = await Pins.SetPinAsync(_newPin, CancellationToken.None);
+        _newPin = string.Empty;
+        if (saved.IsFailure)
+        {
+            _pinMessage = saved.Error.Message;
+            return;
+        }
+
+        _hasPin = true;
+        _pinError = false;
+        _pinMessage = "PIN-код сохранён.";
+    }
+}

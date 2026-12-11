@@ -1,0 +1,37 @@
+name: Android
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-debug:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: microsoft
+          java-version: '21'
+
+      - name: Install MAUI Android workload
+        run: dotnet workload install maui-android
+
+      - name: Build Debug APK
+        run: >
+          dotnet build src/MyPlanner.Mobile/MyPlanner.Mobile.csproj -c Debug -f net10.0-android
+          -p:AndroidSdkDirectory="$ANDROID_HOME"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: myplanner-debug-apk
+          path: src/MyPlanner.Mobile/bin/Debug/net10.0-android/*-Signed.apk
+          if-no-files-found: error

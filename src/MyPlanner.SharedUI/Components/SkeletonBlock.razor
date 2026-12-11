@@ -1,0 +1,10 @@
+<div class="skeleton" role="status" aria-label="Загрузка">
+    @for (var i = 0; i < Lines; i++)
+    {
+        <div class="skeleton__line"></div>
+    }
+</div>
+
+@code {
+    [Parameter] public int Lines { get; set; } = 3;
+}

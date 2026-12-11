@@ -1,0 +1,61 @@
+@page "/profile"
+@inject ProfileService Profiles
+
+<header class="page-header">
+    <h1>Профиль</h1>
+</header>
+
+@if (!_loaded)
+{
+    <SkeletonBlock Lines="2" />
+}
+else
+{
+    <Card>
+        <form class="form" @onsubmit="SaveAsync">
+            <label class="field">
+                <span>Имя</span>
+                <input type="text" maxlength="50" autocomplete="off" @bind="_name" @bind:event="oninput" />
+            </label>
+            @if (_message is not null)
+            {
+                <p class="@(_isError ? "form__error" : "form__success")" role="@(_isError ? "alert" : "status")">@_message</p>
+            }
+            <button type="submit" class="button">Сохранить</button>
+        </form>
+    </Card>
+}
+
+@code {
+    private bool _loaded;
+    private bool _isError;
+    private string _name = string.Empty;
+    private string? _message;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var profile = await Profiles.GetAsync(CancellationToken.None);
+        if (profile.IsSuccess)
+        {
+            _name = profile.Value?.DisplayName ?? string.Empty;
+        }
+        else
+        {
+            _isError = true;
+            _message = profile.Error.Message;
+        }
+
+        _loaded = true;
+    }
+
+    private async Task SaveAsync()
+    {
+        var saved = await Profiles.SaveAsync(_name, CancellationToken.None);
+        _isError = saved.IsFailure;
+        _message = saved.IsFailure ? saved.Error.Message : "Профиль сохранён.";
+        if (saved.IsSuccess)
+        {
+            _name = saved.Value.DisplayName;
+        }
+    }
+}

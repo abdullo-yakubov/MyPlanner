@@ -1,0 +1,84 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject SettingsService SettingsService
+@inject AppLockService AppLock
+@inject AppearanceState Appearance
+
+<div class="app" data-theme="@ThemeName" data-motion="@(Appearance.Current.ReducedMotion ? "reduced" : "full")">
+    @if (_failed)
+    {
+        <main class="app__content">
+            <StateView Kind="StateKind.Error"
+                       Title="Не удалось запустить приложение"
+                       Message="Защищённое хранилище недоступно."
+                       OnRetry="InitializeAsync" />
+        </main>
+    }
+    else if (!_ready)
+    {
+        <main class="app__content">
+            <SkeletonBlock Lines="4" />
+        </main>
+    }
+    else if (AppLock.IsLocked)
+    {
+        <LockScreen />
+    }
+    else
+    {
+        <main class="app__content">
+            @Body
+        </main>
+        <BottomNav />
+    }
+</div>
+
+@code {
+    private bool _ready;
+    private bool _failed;
+
+    private string ThemeName => Appearance.Current.Theme switch
+    {
+        ThemeMode.Light => "light",
+        ThemeMode.Dark => "dark",
+        _ => "system",
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        Appearance.Changed += Refresh;
+        AppLock.Changed += Refresh;
+        await InitializeAsync();
+    }
+
+    private async Task InitializeAsync()
+    {
+        _failed = false;
+        _ready = false;
+
+        var settings = await SettingsService.GetAsync(CancellationToken.None);
+        if (settings.IsSuccess)
+        {
+            Appearance.Apply(settings.Value);
+        }
+
+        try
+        {
+            await AppLock.InitializeAsync(CancellationToken.None);
+            _ready = true;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Без ответа защищённого хранилища нельзя понять, задан ли PIN: данные не показываем.
+            _failed = true;
+        }
+    }
+
+    private void Refresh() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        Appearance.Changed -= Refresh;
+        AppLock.Changed -= Refresh;
+    }
+}

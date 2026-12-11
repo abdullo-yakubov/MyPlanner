@@ -1,0 +1,41 @@
+@inject AppLockService AppLock
+
+<main class="lock">
+    <h1>MyPlanner</h1>
+    <p>Введите PIN-код, чтобы продолжить.</p>
+    <form class="form" @onsubmit="UnlockAsync">
+        <label class="field">
+            <span>PIN-код</span>
+            <input type="password" inputmode="numeric" autocomplete="off" maxlength="8"
+                   @bind="_pin" @bind:event="oninput" />
+        </label>
+        @if (_error is not null)
+        {
+            <p class="form__error" role="alert">@_error</p>
+        }
+        <button type="submit" class="button" disabled="@_busy">Разблокировать</button>
+    </form>
+</main>
+
+@code {
+    private string _pin = string.Empty;
+    private string? _error;
+    private bool _busy;
+
+    private async Task UnlockAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+
+        var result = await AppLock.UnlockAsync(_pin, CancellationToken.None);
+
+        _pin = string.Empty;
+        _error = result.IsFailure ? result.Error.Message : null;
+        _busy = false;
+    }
+}

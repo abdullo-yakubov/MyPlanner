@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Restore
+        run: dotnet restore MyPlanner.Core.slnf
+
+      - name: Build
+        run: dotnet build MyPlanner.Core.slnf --no-restore
+
+      - name: Domain tests
+        run: dotnet test tests/MyPlanner.DomainTests --no-build
+
+      - name: Unit tests
+        run: dotnet test tests/MyPlanner.UnitTests --no-build
+
+      - name: Integration tests
+        run: dotnet test tests/MyPlanner.IntegrationTests --no-build
+
+      - name: Architecture tests
+        run: dotnet test tests/MyPlanner.ArchitectureTests --no-build
+
+      - name: Component tests
+        run: dotnet test tests/MyPlanner.ComponentTests --no-build
+
+      - name: Format verification
+        run: dotnet format MyPlanner.Core.slnf --verify-no-changes --no-restore
+
+      - name: Vulnerable dependencies
+        shell: pwsh
+        run: |
+          $projects = Get-ChildItem src, tests -Recurse -Filter *.csproj | Where-Object Name -ne 'MyPlanner.Mobile.csproj'
+          $failed = $false
+          foreach ($project in $projects) {
+            $output = dotnet list $project.FullName package --vulnerable --include-transitive | Out-String
+            if ($LASTEXITCODE -ne 0) { throw "dotnet list failed for $($project.Name)" }
+            Write-Host $output
+            if ($output -match 'has the following vulnerable packages') { $failed = $true }
+          }
+          if ($failed) { throw 'Vulnerable packages found.' }
