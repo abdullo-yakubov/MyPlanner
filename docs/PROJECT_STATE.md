@@ -7,7 +7,7 @@
 |---|---|---|
 | dotnet restore | PASS | `MyPlanner.Core.slnf` (всё, кроме Mobile) |
 | dotnet build | PASS | 0 предупреждений, 0 ошибок |
-| dotnet test | PASS | 324/324: domain 135, unit 55, component 20, integration 103, architecture 11 (`verify.ps1`, 2026-12-13, после аудита) |
+| dotnet test | PASS | 325/325: domain 135, unit 56, component 20, integration 103, architecture 11 (`verify.ps1`, 2026-12-13, после исправления гонки в кэше API) |
 | dotnet format --verify-no-changes | PASS | |
 | Уязвимые NuGet-пакеты | PASS | не найдены (без Mobile) |
 | Миграции SQLite | PASS | integration-тесты на временной базе |

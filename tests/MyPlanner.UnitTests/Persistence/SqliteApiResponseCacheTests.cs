@@ -79,6 +79,23 @@ public sealed class SqliteApiResponseCacheTests : IDisposable
     }
 
     [Fact]
+    public async Task Concurrent_saves_of_new_key_do_not_fail()
+    {
+        // Регрессия: карточка «Сегодня» и планировщик напоминаний одновременно кэшировали один месяц намаза,
+        // оба видели «нет строки», и второй INSERT падал на UNIQUE, обрывая экран.
+        await MigrateAsync();
+        var cache = new SqliteApiResponseCache(_factory);
+        var fetchedAt = new DateTimeOffset(2026, 12, 11, 10, 0, 0, TimeSpan.Zero);
+
+        var saves = await Task.WhenAll(Enumerable.Range(0, 20).Select(i => Task.Run(() =>
+            cache.SaveAsync("prayer:month", new CachedResponse($"body-{i}", fetchedAt.AddMinutes(i)), CancellationToken.None))));
+        var read = await cache.GetAsync("prayer:month", CancellationToken.None);
+
+        Assert.All(saves, s => Assert.True(s.IsSuccess));
+        Assert.StartsWith("body-", read.Value!.Body, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Missing_key_returns_null_value_without_error()
     {
         await MigrateAsync();

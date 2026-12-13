@@ -37,30 +37,18 @@ public sealed class SqliteApiResponseCache(IDbContextFactory<AppDbContext> conte
 
         try
         {
+            // Один атомарный upsert: «прочитать, затем вставить» ломалось на UNIQUE,
+            // когда два экрана одновременно кэшировали один и тот же ответ.
             await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-            var row = await context.ApiCache
-                .SingleOrDefaultAsync(x => x.CacheKey == key, cancellationToken)
-                .ConfigureAwait(false);
-
-            if (row is null)
-            {
-                context.ApiCache.Add(new ApiCacheRow
-                {
-                    CacheKey = key,
-                    Body = response.Body,
-                    FetchedAtUtc = response.FetchedAt,
-                });
-            }
-            else
-            {
-                row.Body = response.Body;
-                row.FetchedAtUtc = response.FetchedAt;
-            }
-
-            await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            await context.Database.ExecuteSqlInterpolatedAsync(
+                $"""
+                INSERT INTO api_cache (cache_key, body, fetched_at_utc) VALUES ({key}, {response.Body}, {response.FetchedAt})
+                ON CONFLICT(cache_key) DO UPDATE SET body = excluded.body, fetched_at_utc = excluded.fetched_at_utc;
+                """,
+                cancellationToken).ConfigureAwait(false);
             return Result.Ok();
         }
-        catch (Exception ex) when (ex is DbException or InvalidOperationException)
+        catch (Exception ex) when (ex is DbException or DbUpdateException or InvalidOperationException)
         {
             return Result.Fail(StorageFailed);
         }
