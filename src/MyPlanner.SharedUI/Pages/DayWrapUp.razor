@@ -1,0 +1,99 @@
+@page "/wrapup"
+@inherits PlannerPage
+@inject TaskService Planner
+
+<header class="page-header">
+    <h1>Завершение дня</h1>
+</header>
+
+@if (Error is not null)
+{
+    <p class="form__error" role="alert">@Error</p>
+}
+
+<section class="card" data-step="1">
+    <h2 class="card__title">1. Выполнено сегодня: @DoneToday.Length</h2>
+    @if (DoneToday.Length == 0)
+    {
+        <p class="task__meta">Отмеченных задач нет. Отдых и незаписанные дела тоже считаются.</p>
+    }
+    <ul class="plain-list">
+        @foreach (var task in DoneToday)
+        {
+            <li @key="task.Id">✓ @task.Details.Title</li>
+        }
+    </ul>
+</section>
+
+<section class="card" data-step="2">
+    <h2 class="card__title">2. Перенести незавершённые</h2>
+    @if (Unfinished.Length == 0)
+    {
+        <p class="task__meta">Всё запланированное на сегодня разобрано.</p>
+    }
+    else
+    {
+        <button type="button" class="button" data-action="move-all" @onclick="MoveAllAsync">Все на завтра</button>
+    }
+    @foreach (var task in Unfinished)
+    {
+        <div class="row row--between" @key="task.Id">
+            <span>@task.Details.Title</span>
+            <span class="task__actions">
+                <button type="button" class="button button--ghost" @onclick="() => MoveAsync(task.Id, Planner.Today.AddDays(1))">Завтра</button>
+                <button type="button" class="button button--ghost" @onclick="() => MoveAsync(task.Id, null)">Без даты</button>
+            </span>
+        </div>
+    }
+</section>
+
+<section class="card" data-step="3">
+    <h2 class="card__title">3. Краткий итог</h2>
+    <JournalForm Date="Planner.Today" />
+</section>
+
+<section class="card" data-step="4">
+    <h2 class="card__title">4. Подготовить завтра</h2>
+    <p class="task__meta">Отметьте до трёх главных задач на завтра.</p>
+    <TopTasks Date="Planner.Today.AddDays(1)" Tasks="Tomorrow" />
+</section>
+
+<a class="button" href="">Готово</a>
+
+@code {
+    private IReadOnlyList<PlanTask> _tasks = [];
+
+    private PlanTask[] DoneToday => _tasks
+        .Where(t => !t.IsDeleted && t.CompletedAtUtc is { } done && DateOnly.FromDateTime(Ui.Local(done)) == Planner.Today)
+        .ToArray();
+
+    private PlanTask[] Unfinished => Active.Where(t => t.Details.DueDate is { } due && due <= Planner.Today).ToArray();
+
+    private PlanTask[] Tomorrow => Active.Where(t => t.Details.DueDate == Planner.Today.AddDays(1)).ToArray();
+
+    private IEnumerable<PlanTask> Active => _tasks.Where(t => TaskViews.IsInView(t, TaskView.AllActive, Planner.Today));
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync() => _tasks = OrEmpty(await Planner.GetAllAsync(CancellationToken.None));
+
+    private async Task MoveAsync(Guid id, DateOnly? date)
+    {
+        Report(await Planner.RescheduleAsync(id, date, CancellationToken.None));
+        await LoadAsync();
+    }
+
+    private async Task MoveAllAsync()
+    {
+        var tomorrow = Planner.Today.AddDays(1);
+        foreach (var task in Unfinished)
+        {
+            if (!Report(await Planner.RescheduleAsync(task.Id, tomorrow, CancellationToken.None)))
+            {
+                break;
+            }
+        }
+
+        await LoadAsync();
+    }
+}

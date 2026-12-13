@@ -1,8 +1,15 @@
 @inherits LayoutComponentBase
 @implements IDisposable
+@using Microsoft.Extensions.Logging
+@using MyPlanner.Application.Device
+@using MyPlanner.Application.Notifications
 @inject SettingsService SettingsService
 @inject AppLockService AppLock
 @inject AppearanceState Appearance
+@inject AppInbox Inbox
+@inject NavigationManager Navigation
+@inject ReminderService Reminders
+@inject ILogger<MainLayout> Logger
 
 <div class="app" data-theme="@ThemeName" data-motion="@(Appearance.Current.ReducedMotion ? "reduced" : "full")">
     @if (_failed)
@@ -48,7 +55,49 @@
     {
         Appearance.Changed += Refresh;
         AppLock.Changed += Refresh;
+        Inbox.Changed += OnInboxChanged;
+        Navigation.LocationChanged += OnLocationChanged;
         await InitializeAsync();
+        OpenRequestedRoute();
+        await RescheduleAsync();
+    }
+
+    private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
+    {
+        var path = Navigation.ToBaseRelativePath(e.Location);
+        var cut = path.IndexOfAny(['?', '#']);
+        Inbox.LastRoute = cut >= 0 ? path[..cut] : path;
+    }
+
+    private void OnInboxChanged() => _ = InvokeAsync(OpenRequestedRoute);
+
+    /// <summary>Переходит по запросу ярлыка, ссылки или «Поделиться», но только когда приложение разблокировано.</summary>
+    private void OpenRequestedRoute()
+    {
+        if (!_ready || AppLock.IsLocked)
+        {
+            return;
+        }
+
+        if (Inbox.TakeRoute() is { } route)
+        {
+            Navigation.NavigateTo(route);
+        }
+
+        StateHasChanged();
+    }
+
+    private async Task RescheduleAsync()
+    {
+        try
+        {
+            await Reminders.RescheduleAsync(CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Напоминания не должны мешать запуску приложения.
+            Logger.LogWarning(ex, "Не удалось пересоздать напоминания при запуске.");
+        }
     }
 
     private async Task InitializeAsync()
@@ -74,10 +123,19 @@
         }
     }
 
-    private void Refresh() => _ = InvokeAsync(StateHasChanged);
+    private void Refresh()
+    {
+        _ = InvokeAsync(() =>
+        {
+            OpenRequestedRoute();
+            StateHasChanged();
+        });
+    }
 
     public void Dispose()
     {
+        Inbox.Changed -= OnInboxChanged;
+        Navigation.LocationChanged -= OnLocationChanged;
         Appearance.Changed -= Refresh;
         AppLock.Changed -= Refresh;
     }

@@ -1,0 +1,180 @@
+@page "/backup"
+@inherits PlannerPage
+@inject IServiceProvider Services
+@inject TimeProvider Clock
+
+<header class="page-header">
+    <h1>Резервные копии</h1>
+</header>
+
+@if (Error is not null)
+{
+    <p class="form__error" role="alert">@Error</p>
+}
+@if (_message is not null)
+{
+    <p class="notice" role="status">@_message</p>
+}
+
+@if (_backup is null || _files is null)
+{
+    <StateView Kind="StateKind.Empty" Title="Недоступно" Message="На этом устройстве нельзя сохранять и выбирать файлы." />
+}
+else
+{
+    <form class="form card" @onsubmit="CreateAsync" data-form="backup-create">
+        <h2 class="card__title">Создать копию</h2>
+        <p>Копия содержит все данные приложения и шифруется паролем. PIN в неё не входит. Без пароля восстановить копию невозможно.</p>
+        <label class="field">
+            <span>Пароль (не меньше 8 символов)</span>
+            <input id="backup-password" type="password" autocomplete="new-password" @bind="_password" />
+        </label>
+        <label class="field">
+            <span>Повторите пароль</span>
+            <input id="backup-repeat" type="password" autocomplete="new-password" @bind="_repeat" />
+        </label>
+        <button type="submit" class="button" disabled="@_busy">Создать и сохранить</button>
+    </form>
+
+    <section class="form card" data-form="backup-restore">
+        <h2 class="card__title">Восстановить из копии</h2>
+        <button type="button" class="button button--ghost" disabled="@_busy" @onclick="PickAsync">Выбрать файл</button>
+        @if (_picked is not null)
+        {
+            <label class="field">
+                <span>Пароль копии</span>
+                <input id="restore-password" type="password" autocomplete="off" @bind="_restorePassword" />
+            </label>
+            <button type="button" class="button button--ghost" disabled="@_busy" @onclick="InspectAsync">Проверить</button>
+        }
+        @if (_summary is not null)
+        {
+            <p>Копия от @Ui.Local(_summary.CreatedAtUtc).ToString("dd.MM.yyyy HH:mm", Ui.Russian). Записей: @_summary.Counts.Values.Sum().</p>
+            <p class="form__error">Все текущие данные на этом устройстве будут заменены данными из копии.</p>
+            <button type="button" class="button" data-action="restore" disabled="@_busy" @onclick="RestoreAsync">Заменить данные</button>
+        }
+    </section>
+
+    @if (_busy)
+    {
+        <p class="task__meta" role="status">Подождите, идёт обработка…</p>
+    }
+}
+
+@code {
+    private IBackupService? _backup;
+    private IFileTransfer? _files;
+
+    private string _password = string.Empty;
+    private string _repeat = string.Empty;
+    private string _restorePassword = string.Empty;
+    private byte[]? _picked;
+    private BackupSummary? _summary;
+    private string? _message;
+    private bool _busy;
+
+    protected override void OnInitialized()
+    {
+        _backup = Services.GetService(typeof(IBackupService)) as IBackupService;
+        _files = Services.GetService(typeof(IFileTransfer)) as IFileTransfer;
+    }
+
+    private async Task CreateAsync()
+    {
+        _message = null;
+        if (_busy || _backup is null || _files is null)
+        {
+            return;
+        }
+
+        if (!string.Equals(_password, _repeat, StringComparison.Ordinal))
+        {
+            Error = "Пароли не совпадают.";
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var created = await _backup.CreateAsync(_password);
+            if (!Report(created))
+            {
+                return;
+            }
+
+            var name = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"myplanner-{Ui.LocalNow(Clock):yyyyMMdd-HHmm}.mpbackup");
+            if (Report(await _files.SaveAsync(name, "application/octet-stream", created.Value)))
+            {
+                _password = _repeat = string.Empty;
+                _message = "Копия создана. Сохраните её вне этого телефона.";
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task PickAsync()
+    {
+        _message = null;
+        _summary = null;
+        if (_files is null)
+        {
+            return;
+        }
+
+        var picked = await _files.PickAsync();
+        if (Report(picked))
+        {
+            _picked = picked.Value;
+        }
+    }
+
+    private async Task InspectAsync()
+    {
+        _summary = null;
+        if (_busy || _backup is null || _picked is null)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var inspected = await _backup.InspectAsync(_picked, _restorePassword);
+            if (Report(inspected))
+            {
+                _summary = inspected.Value;
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task RestoreAsync()
+    {
+        if (_busy || _backup is null || _picked is null)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            if (Report(await _backup.RestoreAsync(_picked, _restorePassword)))
+            {
+                _picked = null;
+                _summary = null;
+                _restorePassword = string.Empty;
+                _message = "Данные восстановлены. Перезапустите приложение.";
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

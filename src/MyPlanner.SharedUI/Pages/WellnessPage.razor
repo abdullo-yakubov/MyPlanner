@@ -1,0 +1,211 @@
+@page "/fitness/body"
+@using MyPlanner.Domain.Fitness
+@inherits PlannerPage
+@inject RecordService Records
+@inject TimeProvider Clock
+
+<header class="page-header">
+    <h1>Самочувствие и рекорды</h1>
+</header>
+
+<nav class="chips" aria-label="Разделы спорта">
+    <a class="chip" href="fitness">Тренировки</a>
+    <a class="chip" href="fitness/body">Самочувствие и рекорды</a>
+</nav>
+
+<p class="notice">Значения вводятся вручную и служат только для личного наблюдения.</p>
+
+@if (Error is not null)
+{
+    <p class="form__error" role="alert">@Error</p>
+}
+
+@if (_loaded)
+{
+    var today = Today;
+    var entry = TodayEntry;
+    var month = FitnessStats.Period(_workouts, AllExercises, today.AddDays(-29), today);
+    var records = FitnessStats.Records(_workouts);
+
+    <Card>
+        <p class="card__title">Сегодня</p>
+        <div class="form">
+            <label class="field">
+                <span>Настроение (1–5)</span>
+                <select @bind="_mood">
+                    <option value="">Не отмечено</option>
+                    @for (var i = 1; i <= 5; i++)
+                    {
+                        <option value="@i">@i</option>
+                    }
+                </select>
+            </label>
+            <label class="field">
+                <span>Энергия (1–5)</span>
+                <select @bind="_energy">
+                    <option value="">Не отмечено</option>
+                    @for (var i = 1; i <= 5; i++)
+                    {
+                        <option value="@i">@i</option>
+                    }
+                </select>
+            </label>
+            <button type="button" class="button" @onclick="SaveRatingAsync">Сохранить оценку</button>
+        </div>
+
+        @if (_settings.TrackWater)
+        {
+            <p class="task__meta">Вода: @entry.WaterMl из @_settings.WaterGoalMl мл</p>
+            <ProgressBar Label="Вода за день" Value="entry.WaterMl" Max="_settings.WaterGoalMl" />
+            <div class="row">
+                <button type="button" class="button button--ghost" @onclick="() => AddWaterAsync(250)">+250 мл</button>
+                <button type="button" class="button button--ghost" @onclick="() => AddWaterAsync(-250)">−250 мл</button>
+            </div>
+        }
+        <button type="button" class="button button--ghost" @onclick="ToggleWaterAsync">
+            @(_settings.TrackWater ? "Не отслеживать воду" : "Отслеживать воду")
+        </button>
+    </Card>
+
+    <Card>
+        <p class="card__title">Вес за 90 дней</p>
+        <LineChart Label="Вес за 90 дней" Points="WeightSeries()" Format="@(v => $"{ChartData.N(v)} кг")" />
+        <div class="row">
+            <label class="field">
+                <span>Вес сегодня, кг</span>
+                <input id="weight" type="number" inputmode="decimal" step="0.1" min="20" max="400" @bind="_weight" />
+            </label>
+            <button type="button" class="button" @onclick="SaveWeightAsync">Записать</button>
+        </div>
+    </Card>
+
+    <Card>
+        <p class="card__title">Последние 30 дней</p>
+        <p>Тренировок: @month.Workouts · подходов: @month.Sets</p>
+        <p>Кардио: @Ui.Duration(month.CardioMinutes) · расстояние: @ChartData.N((double)month.DistanceKm) км</p>
+        <p>Поднятый вес: @ChartData.N((double)month.LiftedKg) кг</p>
+        <p class="task__meta">Поднятый вес = сумма «вес × повторения» по подходам, где указаны оба значения.</p>
+    </Card>
+
+    <Card>
+        <p class="card__title">Личные рекорды</p>
+        @if (records.Count == 0)
+        {
+            <p class="task__meta">Появятся после первых подходов.</p>
+        }
+        <ul>
+            @foreach (var record in records.OrderBy(r => Name(r.ExerciseId), StringComparer.CurrentCulture))
+            {
+                <li>@Name(record.ExerciseId): @Describe(record)</li>
+            }
+        </ul>
+    </Card>
+}
+
+@code {
+    private bool _loaded;
+    private IReadOnlyList<Workout> _workouts = [];
+    private IReadOnlyList<Exercise> _custom = [];
+    private IReadOnlyList<BodyWeight> _weights = [];
+    private IReadOnlyList<WellnessEntry> _wellness = [];
+    private FitnessSettings _settings = new();
+    private int? _mood;
+    private int? _energy;
+    private decimal? _weight;
+
+    private DateOnly Today => DateOnly.FromDateTime(Ui.LocalNow(Clock));
+
+    private IEnumerable<Exercise> AllExercises => Exercise.BuiltIn.Concat(_custom);
+
+    private WellnessEntry TodayEntry => _wellness.FirstOrDefault(e => e.Date == Today) ?? WellnessEntry.For(Today);
+
+    protected override async Task OnInitializedAsync()
+    {
+        await ReloadAsync();
+        _mood = TodayEntry.Mood;
+        _energy = TodayEntry.Energy;
+        _weight = _weights.FirstOrDefault(w => w.Date == Today)?.Kg;
+        _loaded = true;
+    }
+
+    private async Task ReloadAsync()
+    {
+        _workouts = OrEmpty(await Records.ListAsync<Workout>(CancellationToken.None));
+        _custom = OrEmpty(await Records.ListAsync<Exercise>(CancellationToken.None));
+        _weights = OrEmpty(await Records.ListAsync<BodyWeight>(CancellationToken.None));
+        _wellness = OrEmpty(await Records.ListAsync<WellnessEntry>(CancellationToken.None));
+        var settings = OrEmpty(await Records.ListAsync<FitnessSettings>(CancellationToken.None));
+        _settings = settings.Count > 0 ? settings[0] : new FitnessSettings();
+    }
+
+    private async Task ApplyAsync(Task<Result> operation)
+    {
+        if (Report(await operation))
+        {
+            await ReloadAsync();
+        }
+    }
+
+    private IReadOnlyList<ChartPoint> WeightSeries()
+    {
+        var byDate = _weights.ToDictionary(w => w.Date, w => (double)w.Kg);
+        return Enumerable.Range(0, 90)
+            .Select(i => Today.AddDays(i - 89))
+            .Select(d => new ChartPoint(Ui.Date(d), byDate.TryGetValue(d, out var kg) ? kg : null))
+            .ToArray();
+    }
+
+    private string Name(Guid exerciseId) => AllExercises.FirstOrDefault(e => e.Id == exerciseId)?.Name ?? "Упражнение";
+
+    private static string Describe(PersonalRecord record)
+    {
+        var parts = new List<string>();
+        if (record.MaxWeightKg is { } kg)
+        {
+            parts.Add($"вес {ChartData.N((double)kg)} кг");
+        }
+
+        if (record.MaxReps is { } reps)
+        {
+            parts.Add($"{reps} повт.");
+        }
+
+        if (record.MaxMinutes is { } minutes)
+        {
+            parts.Add(Ui.Duration(minutes));
+        }
+
+        if (record.MaxDistanceKm is { } km)
+        {
+            parts.Add($"{ChartData.N((double)km)} км");
+        }
+
+        return string.Join(" · ", parts);
+    }
+
+    private Task SaveRatingAsync()
+    {
+        var (mood, energy, date) = (_mood, _energy, Today);
+        return ApplyAsync(Records.ChangeAsync<WellnessEntry>(
+            WellnessEntry.For(date).Id, e => e.Rate(mood, energy), CancellationToken.None, () => WellnessEntry.For(date)));
+    }
+
+    private Task AddWaterAsync(int ml)
+    {
+        var date = Today;
+        return ApplyAsync(Records.ChangeAsync<WellnessEntry>(
+            WellnessEntry.For(date).Id, e => Result.Ok(e.AddWater(ml)), CancellationToken.None, () => WellnessEntry.For(date)));
+    }
+
+    private Task ToggleWaterAsync() =>
+        ApplyAsync(Records.SaveAsync(_settings with { TrackWater = !_settings.TrackWater }, CancellationToken.None));
+
+    private async Task SaveWeightAsync()
+    {
+        var weight = BodyWeight.Create(Today, _weight ?? 0);
+        if (Report(weight))
+        {
+            await ApplyAsync(Records.SaveAsync(weight.Value, CancellationToken.None));
+        }
+    }
+}

@@ -1,0 +1,512 @@
+@page "/fitness"
+@using MyPlanner.Domain.Fitness
+@using MyPlanner.Domain.Goals
+@using MyPlanner.Domain.Habits
+@inherits PlannerPage
+@implements IDisposable
+@inject RecordService Records
+@inject FocusService Focus
+@inject TimeProvider Clock
+@inject IJSRuntime Js
+
+<header class="page-header">
+    <h1>Тренировки</h1>
+</header>
+
+<nav class="chips" aria-label="Разделы спорта">
+    <a class="chip" href="fitness">Тренировки</a>
+    <a class="chip" href="fitness/body">Самочувствие и рекорды</a>
+</nav>
+
+<p class="notice">Это дневник тренировок, а не медицинское устройство. При проблемах со здоровьем обратитесь к врачу.</p>
+
+@if (Error is not null)
+{
+    <p class="form__error" role="alert">@Error</p>
+}
+
+@if (_loaded)
+{
+    var week = Goal.StartOf(GoalPeriod.Week, Today);
+    var thisWeek = _workouts.Count(w => w.Date >= week && w.Date <= Today);
+
+    <Card>
+        <p class="card__title">На этой неделе: @thisWeek из @_settings.WeeklyWorkoutGoal</p>
+        <ProgressBar Label="Цель тренировок на неделю" Value="thisWeek" Max="_settings.WeeklyWorkoutGoal" />
+    </Card>
+
+    @if (_restEndsAt is not null)
+    {
+        <p class="notice" role="timer">
+            @(RestLeft > 0 ? $"Отдых: {RestLeft} с" : "Отдых окончен")
+            <button type="button" class="button button--ghost" @onclick="StopRest">Закрыть</button>
+        </p>
+    }
+
+    <form class="form card" @onsubmit="CreateWorkoutAsync" data-form="workout">
+        <label class="field">
+            <span>Новая тренировка</span>
+            <input id="workout-title" maxlength="@Workout.MaxTitleLength" placeholder="Например: ноги" @bind="_title" />
+        </label>
+        <label class="field">
+            <span>Дата</span>
+            <input type="date" @bind="_date" />
+        </label>
+        @if (_plans.Count > 0)
+        {
+            <label class="field">
+                <span>По плану (необязательно)</span>
+                <select @bind="_planId">
+                    <option value="">Без плана</option>
+                    @foreach (var plan in _plans)
+                    {
+                        <option value="@plan.Id">@plan.Name</option>
+                    }
+                </select>
+            </label>
+        }
+        <button type="submit" class="button">Начать</button>
+    </form>
+
+    @if (_workouts.Count == 0)
+    {
+        <StateView Kind="StateKind.Empty" Title="Тренировок пока нет" />
+    }
+
+    <ul class="tasks">
+        @foreach (var workout in _workouts.OrderByDescending(w => w.Date).Take(_shown))
+        {
+            <li class="card task" @key="workout.Id" data-workout>
+                <p class="task__title">@workout.Title</p>
+                <p class="task__meta">@Ui.Date(workout.Date) · подходов: @workout.Sets.Count</p>
+                @if (workout.Sets.Count > 0)
+                {
+                    <ul>
+                        @foreach (var set in workout.Sets)
+                        {
+                            <li>
+                                @Name(set.ExerciseId): @Describe(set)
+                                @if (_open == workout.Id)
+                                {
+                                    <button type="button" class="button button--ghost" aria-label="Удалить подход"
+                                            @onclick="() => RemoveSetAsync(workout.Id, set.Id)">✕</button>
+                                }
+                            </li>
+                        }
+                    </ul>
+                }
+
+                <div class="task__actions">
+                    <button type="button" class="button button--ghost" @onclick="() => Open(workout)">
+                        @(_open == workout.Id ? "Свернуть" : "Изменить")
+                    </button>
+                </div>
+
+                @if (_open == workout.Id)
+                {
+                    var kind = Kind(_exerciseId);
+                    <div class="form" data-form="set">
+                        <label class="field">
+                            <span>Упражнение</span>
+                            <select @bind="_exerciseId">
+                                @foreach (var exercise in AllExercises)
+                                {
+                                    <option value="@exercise.Id">@exercise.Name</option>
+                                }
+                            </select>
+                        </label>
+                        <div class="row">
+                            @if (kind == ExerciseKind.Strength)
+                            {
+                                <label class="field">
+                                    <span>Повторения</span>
+                                    <input type="number" inputmode="numeric" min="1" @bind="_reps" />
+                                </label>
+                                <label class="field">
+                                    <span>Вес, кг</span>
+                                    <input type="number" inputmode="decimal" min="0" step="0.5" @bind="_weight" />
+                                </label>
+                            }
+                            <label class="field">
+                                <span>Минуты</span>
+                                <input type="number" inputmode="numeric" min="1" @bind="_minutes" />
+                            </label>
+                            @if (kind == ExerciseKind.Cardio)
+                            {
+                                <label class="field">
+                                    <span>Расстояние, км</span>
+                                    <input type="number" inputmode="decimal" min="0" step="0.1" @bind="_distance" />
+                                </label>
+                            }
+                        </div>
+                        <div class="row">
+                            <button type="button" class="button" data-action="add-set" @onclick="() => AddSetAsync(workout.Id)">Добавить подход</button>
+                            <button type="button" class="button button--ghost" @onclick="StartRestAsync">Отдых @_settings.RestSeconds с</button>
+                        </div>
+
+                        @if (workout.IsTimeLogged)
+                        {
+                            <p class="task__meta">Время уже записано в учёт времени.</p>
+                        }
+                        else if (workout.Date == Today)
+                        {
+                            <div class="row">
+                                <label class="field">
+                                    <span>Вся тренировка, минут</span>
+                                    <input type="number" inputmode="numeric" min="1" max="480" @bind="_duration" />
+                                </label>
+                                <button type="button" class="button button--ghost" disabled="@_busy" @onclick="() => LogTimeAsync(workout.Id)">Записать в учёт времени</button>
+                            </div>
+                        }
+
+                        @if (_confirmDelete)
+                        {
+                            <button type="button" class="button" @onclick="() => DeleteWorkoutAsync(workout.Id)">Да, удалить тренировку</button>
+                        }
+                        else
+                        {
+                            <button type="button" class="button button--ghost" @onclick="() => _confirmDelete = true">Удалить тренировку</button>
+                        }
+                    </div>
+                }
+            </li>
+        }
+    </ul>
+
+    @if (_workouts.Count > _shown)
+    {
+        <button type="button" class="button button--ghost" @onclick="() => _shown += PageSize">Показать ещё</button>
+    }
+
+    <details class="card">
+        <summary>Планы тренировок</summary>
+        @foreach (var plan in _plans)
+        {
+            <p class="task__title">@plan.Name</p>
+            <ul>
+                @foreach (var item in plan.Items)
+                {
+                    <li>@Name(item.ExerciseId): @item.Sets × @(item.Reps is { } reps ? $"{reps} повт." : item.Minutes is { } m ? Ui.Duration(m) : "—")</li>
+                }
+            </ul>
+            <div class="form">
+                <label class="field">
+                    <span>Добавить упражнение</span>
+                    <select @bind="_itemExercise">
+                        @foreach (var exercise in AllExercises)
+                        {
+                            <option value="@exercise.Id">@exercise.Name</option>
+                        }
+                    </select>
+                </label>
+                <div class="row">
+                    <label class="field"><span>Подходы</span><input type="number" min="1" max="20" @bind="_itemSets" /></label>
+                    <label class="field"><span>Повторения</span><input type="number" min="1" @bind="_itemReps" /></label>
+                    <label class="field"><span>Минуты</span><input type="number" min="1" @bind="_itemMinutes" /></label>
+                </div>
+                <div class="row">
+                    <button type="button" class="button button--ghost" @onclick="() => AddPlanItemAsync(plan.Id)">Добавить в план</button>
+                    <button type="button" class="button button--ghost" @onclick="() => DeletePlanAsync(plan.Id)">Удалить план</button>
+                </div>
+            </div>
+        }
+        <div class="form">
+            <label class="field">
+                <span>Новый план</span>
+                <input maxlength="@Workout.MaxTitleLength" @bind="_planName" />
+            </label>
+            <button type="button" class="button" @onclick="CreatePlanAsync">Создать план</button>
+        </div>
+    </details>
+
+    <details class="card">
+        <summary>Своё упражнение</summary>
+        <div class="form">
+            <label class="field">
+                <span>Название</span>
+                <input maxlength="@Exercise.MaxNameLength" @bind="_exerciseName" />
+            </label>
+            <label class="field">
+                <span>Вид</span>
+                <select @bind="_exerciseKind">
+                    <option value="@ExerciseKind.Strength">Силовое</option>
+                    <option value="@ExerciseKind.Cardio">Кардио</option>
+                    <option value="@ExerciseKind.Stretch">Растяжка</option>
+                </select>
+            </label>
+            <button type="button" class="button" @onclick="CreateExerciseAsync">Добавить упражнение</button>
+        </div>
+    </details>
+
+    <details class="card">
+        <summary>Настройки тренировок</summary>
+        <div class="form">
+            <label class="field"><span>Тренировок в неделю</span><input type="number" min="1" max="14" @bind="_weeklyGoal" /></label>
+            <label class="field"><span>Отдых между подходами, секунд</span><input type="number" min="10" max="600" @bind="_restSeconds" /></label>
+            <label class="field">
+                <span>Отмечать привычку после тренировки</span>
+                <select @bind="_habitId">
+                    <option value="">Не отмечать</option>
+                    @foreach (var habit in _habits.Where(h => !h.IsAvoid))
+                    {
+                        <option value="@habit.Id">@habit.Title</option>
+                    }
+                </select>
+            </label>
+            <button type="button" class="button" @onclick="SaveSettingsAsync">Сохранить</button>
+        </div>
+    </details>
+}
+
+@code {
+    private const int PageSize = 15;
+
+    private bool _loaded;
+    private bool _busy;
+    private int _shown = PageSize;
+    private IReadOnlyList<Workout> _workouts = [];
+    private IReadOnlyList<WorkoutPlan> _plans = [];
+    private IReadOnlyList<Exercise> _custom = [];
+    private FitnessSettings _settings = new();
+    private IReadOnlyList<Habit> _habits = [];
+    private Guid? _habitId;
+
+    private string _title = string.Empty;
+    private DateOnly _date;
+    private Guid? _planId;
+
+    private Guid? _open;
+    private bool _confirmDelete;
+    private Guid _setId = Guid.NewGuid();
+    private Guid _exerciseId = Exercise.BuiltIn[0].Id;
+    private int? _reps;
+    private decimal? _weight;
+    private int? _minutes;
+    private decimal? _distance;
+    private int? _duration;
+
+    private string _planName = string.Empty;
+    private Guid _itemExercise = Exercise.BuiltIn[0].Id;
+    private int _itemSets = 3;
+    private int? _itemReps = 10;
+    private int? _itemMinutes;
+
+    private string _exerciseName = string.Empty;
+    private ExerciseKind _exerciseKind;
+    private int _weeklyGoal;
+    private int _restSeconds;
+
+    private DateTimeOffset? _restEndsAt;
+    private PeriodicTimer? _ticker;
+
+    private DateOnly Today => DateOnly.FromDateTime(Ui.LocalNow(Clock));
+
+    private IEnumerable<Exercise> AllExercises => Exercise.BuiltIn.Concat(_custom);
+
+    private int RestLeft => _restEndsAt is { } end ? Math.Max(0, (int)Math.Ceiling((end - Clock.GetUtcNow()).TotalSeconds)) : 0;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _date = Today;
+        await ReloadAsync();
+        _weeklyGoal = _settings.WeeklyWorkoutGoal;
+        _restSeconds = _settings.RestSeconds;
+        _habitId = _settings.HabitId;
+        _loaded = true;
+    }
+
+    public void Dispose() => _ticker?.Dispose();
+
+    private async Task ReloadAsync()
+    {
+        _workouts = OrEmpty(await Records.ListAsync<Workout>(CancellationToken.None));
+        _plans = OrEmpty(await Records.ListAsync<WorkoutPlan>(CancellationToken.None));
+        _custom = OrEmpty(await Records.ListAsync<Exercise>(CancellationToken.None));
+        var settings = OrEmpty(await Records.ListAsync<FitnessSettings>(CancellationToken.None));
+        _settings = settings.Count > 0 ? settings[0] : new FitnessSettings();
+        _habits = OrEmpty(await Records.ListAsync<Habit>(CancellationToken.None));
+    }
+
+    private async Task<bool> ApplyAsync(Task<Result> operation)
+    {
+        var ok = Report(await operation);
+        if (ok)
+        {
+            await ReloadAsync();
+        }
+
+        return ok;
+    }
+
+    private string Name(Guid exerciseId) => AllExercises.FirstOrDefault(e => e.Id == exerciseId)?.Name ?? "Упражнение";
+
+    private ExerciseKind Kind(Guid exerciseId) => AllExercises.FirstOrDefault(e => e.Id == exerciseId)?.Kind ?? ExerciseKind.Strength;
+
+    private static string Describe(WorkoutSet set)
+    {
+        var parts = new List<string>();
+        if (set.Reps is { } reps)
+        {
+            parts.Add($"{reps} повт.");
+        }
+
+        if (set.WeightKg is > 0)
+        {
+            parts.Add($"{ChartData.N((double)set.WeightKg.Value)} кг");
+        }
+
+        if (set.Minutes is { } minutes)
+        {
+            parts.Add(Ui.Duration(minutes));
+        }
+
+        if (set.DistanceKm is { } km)
+        {
+            parts.Add($"{ChartData.N((double)km)} км");
+        }
+
+        return string.Join(" · ", parts);
+    }
+
+    private async Task CreateWorkoutAsync()
+    {
+        var plan = _plans.FirstOrDefault(p => p.Id == _planId);
+        var title = string.IsNullOrWhiteSpace(_title) ? plan?.Name : _title;
+        var workout = Workout.Create(_date, title);
+        if (Report(workout) && await ApplyAsync(Records.SaveAsync(workout.Value, CancellationToken.None)))
+        {
+            _title = string.Empty;
+            _planId = null;
+            Open(workout.Value);
+            if (plan is { Items.Count: > 0 })
+            {
+                _exerciseId = plan.Items[0].ExerciseId;
+                _reps = plan.Items[0].Reps;
+                _minutes = plan.Items[0].Minutes;
+            }
+        }
+    }
+
+    private void Open(Workout workout)
+    {
+        _open = _open == workout.Id ? null : workout.Id;
+        _confirmDelete = false;
+        _duration = null;
+        _setId = Guid.NewGuid();
+    }
+
+    private async Task AddSetAsync(Guid workoutId)
+    {
+        var strength = Kind(_exerciseId) == ExerciseKind.Strength;
+        var cardio = Kind(_exerciseId) == ExerciseKind.Cardio;
+        var set = new WorkoutSet(_setId, _exerciseId, strength ? _reps : null, strength ? _weight : null, _minutes, cardio ? _distance : null);
+        if (await ApplyAsync(Records.ChangeAsync<Workout>(workoutId, w => w.AddSet(set), CancellationToken.None)))
+        {
+            _setId = Guid.NewGuid();
+            await MarkHabitAsync(workoutId);
+        }
+    }
+
+    /// <summary>Только добавляет отметку: уже отмеченный день не снимается, удаление подхода отметку не трогает.</summary>
+    private async Task MarkHabitAsync(Guid workoutId)
+    {
+        var date = _workouts.FirstOrDefault(w => w.Id == workoutId)?.Date;
+        var habit = _habits.FirstOrDefault(h => h.Id == _settings.HabitId && !h.IsAvoid);
+        var today = Today;
+        if (date is not { } day || habit is null || day > today || day < habit.CreatedOn || habit.IsMarked(day))
+        {
+            return;
+        }
+
+        await ApplyAsync(Records.ChangeAsync<Habit>(
+            habit.Id, h => h.IsMarked(day) ? Result.Ok(h) : h.Toggle(day, today), CancellationToken.None));
+    }
+
+    private Task RemoveSetAsync(Guid workoutId, Guid setId) =>
+        ApplyAsync(Records.ChangeAsync<Workout>(workoutId, w => Result.Ok(w.RemoveSet(setId)), CancellationToken.None));
+
+    private async Task DeleteWorkoutAsync(Guid id)
+    {
+        _open = null;
+        await ApplyAsync(Records.DeleteAsync<Workout>(id, CancellationToken.None));
+    }
+
+    private async Task LogTimeAsync(Guid workoutId)
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            if (Report(await Focus.AddManualAsync(null, "Спорт", _duration ?? 0, CancellationToken.None)))
+            {
+                await ApplyAsync(Records.ChangeAsync<Workout>(workoutId, w => Result.Ok(w with { IsTimeLogged = true }), CancellationToken.None));
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task CreatePlanAsync()
+    {
+        var plan = WorkoutPlan.Create(_planName);
+        if (Report(plan) && await ApplyAsync(Records.SaveAsync(plan.Value, CancellationToken.None)))
+        {
+            _planName = string.Empty;
+        }
+    }
+
+    private Task AddPlanItemAsync(Guid planId)
+    {
+        var item = new PlanItem(_itemExercise, _itemSets, _itemReps, _itemMinutes);
+        return ApplyAsync(Records.ChangeAsync<WorkoutPlan>(planId, p => p.AddItem(item), CancellationToken.None));
+    }
+
+    private Task DeletePlanAsync(Guid planId) => ApplyAsync(Records.DeleteAsync<WorkoutPlan>(planId, CancellationToken.None));
+
+    private async Task CreateExerciseAsync()
+    {
+        var exercise = Exercise.Create(_exerciseName, _exerciseKind);
+        if (Report(exercise) && await ApplyAsync(Records.SaveAsync(exercise.Value, CancellationToken.None)))
+        {
+            _exerciseName = string.Empty;
+        }
+    }
+
+    private async Task SaveSettingsAsync()
+    {
+        var settings = (_settings with { WeeklyWorkoutGoal = _weeklyGoal, RestSeconds = _restSeconds, HabitId = _habitId }).Validate();
+        if (Report(settings))
+        {
+            await ApplyAsync(Records.SaveAsync(settings.Value, CancellationToken.None));
+        }
+    }
+
+    private async Task StartRestAsync()
+    {
+        _ticker?.Dispose();
+        _restEndsAt = Clock.GetUtcNow().AddSeconds(_settings.RestSeconds);
+        using var ticker = new PeriodicTimer(TimeSpan.FromSeconds(1), Clock);
+        _ticker = ticker;
+        while (await ticker.WaitForNextTickAsync())
+        {
+            StateHasChanged();
+            if (RestLeft == 0)
+            {
+                await Ui.VibrateAsync(Js, 300);
+                break;
+            }
+        }
+    }
+
+    private void StopRest()
+    {
+        _ticker?.Dispose();
+        _restEndsAt = null;
+    }
+}

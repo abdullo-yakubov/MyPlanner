@@ -1,0 +1,41 @@
+@{
+    var total = Slices.Sum(s => s.Value);
+}
+@if (total > 0)
+{
+    var offset = 0.0;
+    <div class="chart-donut">
+        @* Окружность радиуса 15.9155 имеет длину 100, поэтому длина дуги равна проценту. *@
+        <svg viewBox="0 0 42 42" role="img" aria-label="@Label">
+            @for (var i = 0; i < Slices.Count; i++)
+            {
+                var share = Slices[i].Value * 100 / total;
+                <circle cx="21" cy="21" r="15.9155" fill="none" stroke="@ChartData.Color(i)" stroke-width="6"
+                        stroke-dasharray="@ChartData.N(share) @ChartData.N(100 - share)"
+                        stroke-dashoffset="@ChartData.N(25 - offset)" />
+                offset += share;
+            }
+        </svg>
+        <ul class="chart-legend">
+            @for (var i = 0; i < Slices.Count; i++)
+            {
+                <li>
+                    <span class="chart-legend__dot" style="background: @ChartData.Color(i)"></span>
+                    @Slices[i].Label — @Format(Slices[i].Value) (@ChartData.N(Math.Round(Slices[i].Value * 100 / total))%)
+                </li>
+            }
+        </ul>
+    </div>
+}
+else
+{
+    <p class="task__meta">Нет данных за период.</p>
+}
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+
+    [Parameter, EditorRequired] public IReadOnlyList<ChartSlice> Slices { get; set; } = [];
+
+    [Parameter] public Func<double, string> Format { get; set; } = ChartData.N;
+}

@@ -1,0 +1,65 @@
+@using MyPlanner.Domain.Personal
+@inject RecordService Records
+
+@* Выбор до трёх главных задач на дату. *@
+@if (_error is not null)
+{
+    <p class="form__error" role="alert">@_error</p>
+}
+
+@if (Tasks.Count == 0)
+{
+    <p class="task__meta">Сначала добавьте задачи на этот день.</p>
+}
+
+<ul class="plain-list">
+    @foreach (var task in Tasks)
+    {
+        <li @key="task.Id">
+            <button type="button" class="chip" data-top="@task.Details.Title"
+                    aria-pressed="@(_plan.TopTaskIds.Contains(task.Id) ? "true" : "false")"
+                    @onclick="() => ToggleAsync(task.Id)">
+                @(_plan.TopTaskIds.Contains(task.Id) ? "★" : "☆") @task.Details.Title
+            </button>
+        </li>
+    }
+</ul>
+
+@code {
+    private DayPlan _plan = DayPlan.For(default);
+    private string? _error;
+
+    [Parameter, EditorRequired] public DateOnly Date { get; set; }
+
+    [Parameter, EditorRequired] public IReadOnlyList<PlanTask> Tasks { get; set; } = [];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_plan.Date != Date)
+        {
+            await LoadAsync();
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        var all = await Records.ListAsync<DayPlan>(CancellationToken.None);
+        _error = all.IsFailure ? all.Error.Message : null;
+        _plan = (all.IsSuccess ? all.Value.FirstOrDefault(p => p.Date == Date) : null) ?? DayPlan.For(Date);
+    }
+
+    private async Task ToggleAsync(Guid taskId)
+    {
+        var date = Date;
+        var existing = Tasks.Select(t => t.Id).ToHashSet();
+        var changed = await Records.ChangeAsync<DayPlan>(
+            _plan.Id,
+            // Выполненные или перенесённые задачи не должны занимать места в тройке.
+            plan => (plan with { TopTaskIds = plan.TopTaskIds.Where(existing.Contains).ToArray() }).ToggleTop(taskId),
+            CancellationToken.None,
+            () => DayPlan.For(date));
+
+        await LoadAsync();
+        _error = changed.IsFailure ? changed.Error.Message : _error;
+    }
+}

@@ -169,6 +169,22 @@ public sealed class AppLockService(
         }
     }
 
+    /// <summary>Разблокировка отпечатком или лицом. Вызывающий проверяет, что пользователь включил эту функцию.</summary>
+    public async Task<bool> UnlockWithBiometricsAsync(
+        Device.IBiometricAuthenticator authenticator,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(authenticator);
+        if (!await authenticator.AuthenticateAsync("Вход в MyPlanner", cancellationToken).ConfigureAwait(false))
+        {
+            return false;
+        }
+
+        IsLocked = false;
+        Changed?.Invoke();
+        return true;
+    }
+
     public async Task<Result> UnlockAsync(string pin, CancellationToken cancellationToken)
     {
         var verified = await pinService.VerifyAsync(pin, cancellationToken).ConfigureAwait(false);

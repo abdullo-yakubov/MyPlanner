@@ -1,0 +1,180 @@
+@page "/goals"
+@using MyPlanner.Domain.Goals
+@using MyPlanner.Domain.Habits
+@inherits PlannerPage
+@inject RecordService Records
+@inject TaskService Planner
+@inject FocusService Focus
+@inject TimeProvider Clock
+
+<header class="page-header">
+    <h1>Цели</h1>
+</header>
+
+<nav class="chips" aria-label="Связанные разделы">
+    <a class="chip" href="habits">Привычки</a>
+</nav>
+
+@if (Error is not null)
+{
+    <p class="form__error" role="alert">@Error</p>
+}
+
+<section class="card" data-review>
+    <h2 class="card__title">Обзор недели</h2>
+    <p>Выполнено задач: @_doneThisWeek</p>
+    <p>Привычки: @_habitWeek.Done из @_habitWeek.Planned</p>
+    <p>Фокус: @Ui.Duration(_focusMinutes) · Отдых: @Ui.Duration(_restMinutes)</p>
+    <p class="task__meta">
+        @(_doneThisWeek + _habitWeek.Done == 0
+            ? "Неделя только начинается. Любой маленький шаг считается."
+            : $"Хорошая работа: уже {_doneThisWeek + _habitWeek.Done} шагов за неделю.")
+    </p>
+</section>
+
+<form class="form card" @onsubmit="CreateAsync">
+    <label class="field">
+        <span>Новая цель</span>
+        <input id="goal-title" maxlength="@Goal.MaxTitleLength" @bind="_title" />
+    </label>
+    <div class="row">
+        <label class="field">
+            <span>Период</span>
+            <select id="goal-period" @bind="_period">
+                <option value="@GoalPeriod.Day">День</option>
+                <option value="@GoalPeriod.Week">Неделя</option>
+                <option value="@GoalPeriod.Month">Месяц</option>
+                <option value="@GoalPeriod.Year">Год</option>
+            </select>
+        </label>
+        <label class="field">
+            <span>Сколько раз</span>
+            <input id="goal-target" type="number" min="1" max="@Goal.MaxTarget" @bind="_target" />
+        </label>
+    </div>
+    <label class="field">
+        <span>Проект (необязательно): прогресс считается по выполненным задачам</span>
+        <input maxlength="@TaskDraft.MaxLabelLength" @bind="_project" />
+    </label>
+    <button type="submit" class="button">Добавить цель</button>
+</form>
+
+@if (_goals.Count == 0)
+{
+    <StateView Kind="StateKind.Empty" Title="Целей пока нет" Message="Начните с одной небольшой цели на неделю." />
+}
+
+<ul class="tasks">
+    @foreach (var goal in _goals)
+    {
+        var progress = goal.Progress(_tasks);
+        var ended = goal.PeriodEnd < Planner.Today;
+        <li class="card task" @key="goal.Id" data-goal>
+            <p class="task__title">@goal.Title</p>
+            <p class="task__meta">
+                @PeriodName(goal.Period): @Ui.Date(goal.PeriodStart) – @Ui.Date(goal.PeriodEnd) · @progress из @goal.Target
+                @(goal.Project is null ? null : $" · проект: {goal.Project}")
+            </p>
+            <ProgressBar Label="@goal.Title" Value="progress" Max="goal.Target" />
+            @if (progress >= goal.Target)
+            {
+                <p class="notice">Цель достигнута 🎉</p>
+            }
+            <div class="task__actions">
+                @if (goal.Project is null && !ended)
+                {
+                    <button type="button" class="button" data-action="plus" @onclick="() => AddAsync(goal.Id, 1)">+1</button>
+                    <button type="button" class="button button--ghost" @onclick="() => AddAsync(goal.Id, -1)">−1</button>
+                }
+                @if (ended && !goal.IsCarried && progress < goal.Target)
+                {
+                    <button type="button" class="button" data-action="carry" @onclick="() => CarryAsync(goal, progress)">Перенести остаток</button>
+                }
+                @if (goal.IsCarried)
+                {
+                    <span class="task__meta">Остаток перенесён</span>
+                }
+                <button type="button" class="button button--ghost" @onclick="() => DeleteAsync(goal.Id)">Удалить</button>
+            </div>
+        </li>
+    }
+</ul>
+
+@code {
+    private IReadOnlyList<Goal> _goals = [];
+    private IReadOnlyList<PlanTask> _tasks = [];
+    private HabitWeek _habitWeek = new(0, 0);
+    private int _doneThisWeek;
+    private int _focusMinutes;
+    private int _restMinutes;
+
+    private string _title = string.Empty;
+    private GoalPeriod _period = GoalPeriod.Week;
+    private int _target = 1;
+    private string? _project;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        var today = Planner.Today;
+        var weekStart = Goal.StartOf(GoalPeriod.Week, today);
+
+        _tasks = OrEmpty(await Planner.GetAllAsync(CancellationToken.None));
+        _goals = OrEmpty(await Records.ListAsync<Goal>(CancellationToken.None))
+            .OrderByDescending(g => g.PeriodEnd >= today)
+            .ThenBy(g => g.PeriodEnd)
+            .ToArray();
+        _habitWeek = HabitStats.Week(OrEmpty(await Records.ListAsync<Habit>(CancellationToken.None)), weekStart, today);
+        _doneThisWeek = _tasks.Count(t => !t.IsDeleted && t.CompletedAtUtc is { } done && DateOnly.FromDateTime(Ui.Local(done)) >= weekStart);
+
+        var sessions = OrEmpty(await Focus.GetHistoryAsync(CancellationToken.None))
+            .Where(s => DateOnly.FromDateTime(Ui.Local(s.StartedAtUtc)) >= weekStart)
+            .ToArray();
+        var now = Clock.GetUtcNow();
+        _focusMinutes = (int)sessions.Where(s => s.Category != Domain.Planning.FocusSession.BreakCategory).Sum(s => s.Elapsed(now).TotalMinutes);
+        _restMinutes = (int)sessions.Where(s => s.Category == Domain.Planning.FocusSession.BreakCategory).Sum(s => s.Elapsed(now).TotalMinutes);
+    }
+
+    private static string PeriodName(GoalPeriod period) => period switch
+    {
+        GoalPeriod.Day => "День",
+        GoalPeriod.Week => "Неделя",
+        GoalPeriod.Month => "Месяц",
+        _ => "Год",
+    };
+
+    private async Task CreateAsync()
+    {
+        var goal = Goal.Create(_title, _period, Planner.Today, _target, _project);
+        if (Report(goal) && Report(await Records.SaveAsync(goal.Value, CancellationToken.None)))
+        {
+            _title = string.Empty;
+            _target = 1;
+            _project = null;
+            await LoadAsync();
+        }
+    }
+
+    private async Task AddAsync(Guid id, int delta)
+    {
+        Report(await Records.ChangeAsync<Goal>(id, g => Result.Ok(g.AddProgress(delta)), CancellationToken.None));
+        await LoadAsync();
+    }
+
+    private async Task CarryAsync(Goal goal, int progress)
+    {
+        var carry = goal.CarryOver(Planner.Today, progress);
+        if (Report(carry))
+        {
+            Report(await Records.SaveManyAsync<Goal>([carry.Value.Source, carry.Value.Next], CancellationToken.None));
+            await LoadAsync();
+        }
+    }
+
+    private async Task DeleteAsync(Guid id)
+    {
+        Report(await Records.DeleteAsync<Goal>(id, CancellationToken.None));
+        await LoadAsync();
+    }
+}

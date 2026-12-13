@@ -1,0 +1,188 @@
+@page "/finance/recurring"
+@using MyPlanner.Domain.Finance
+@using MyPlanner.Application.Notifications
+@inherits FinancePageBase
+@inject ReminderService Reminders
+
+<header class="page-header">
+    <h1>Регулярные платежи</h1>
+</header>
+
+<FinanceNav />
+
+@if (Error is not null)
+{
+    <p class="form__error" role="alert">@Error</p>
+}
+
+@if (Book is { } book)
+{
+    var today = Today;
+    var active = book.Accounts.Where(a => !a.IsArchived).ToArray();
+
+    <p class="task__meta">Напоминания показываются здесь и приходят уведомлением на Android (категория «Платежи»), без суммы. Расход записывается только после кнопки «Оплачено».</p>
+
+    @if (book.Recurring.Count == 0)
+    {
+        <StateView Kind="StateKind.Empty" Title="Платежей нет" Message="Добавьте интернет, SIM-карту или подписку." />
+    }
+
+    <ul class="tasks">
+        @foreach (var item in book.Recurring.OrderByDescending(r => r.IsActive).ThenBy(r => r.NextDue()))
+        {
+            var due = item.NextDue();
+            <li class="card task" @key="item.Id" data-recurring>
+                <p class="task__title">@item.Name: @Amount(item.Amount)</p>
+                <p class="task__meta">
+                    @(item.IsSubscription ? "Подписка" : "Платёж") @Ui.Frequency(item.Frequency)
+                    · @(item.IsActive ? $"следующий {Ui.Date(due)}" : "остановлен")
+                    · счёт «@book.AccountName(item.AccountId)»
+                </p>
+                @if (item.NeedsReminder(today))
+                {
+                    <p class="notice" role="status">@(due < today ? "Оплата просрочена" : "Скоро оплата")</p>
+                }
+                <div class="task__actions">
+                    @if (item.IsActive)
+                    {
+                        <button type="button" class="button" data-action="pay" @onclick="() => PayAsync(item.Id, due)">Оплачено</button>
+                        <button type="button" class="button button--ghost" @onclick="() => SkipAsync(item.Id)">Пропустить</button>
+                    }
+                    <button type="button" class="button button--ghost" @onclick="() => SetActiveAsync(item.Id, !item.IsActive)">
+                        @(item.IsActive ? "Остановить" : "Возобновить")
+                    </button>
+                    @if (item.Charges.Count == 0)
+                    {
+                        <button type="button" class="button button--ghost" @onclick="() => ChangeAsync(Records.DeleteAsync<RecurringPayment>(item.Id, CancellationToken.None))">Удалить</button>
+                    }
+                </div>
+                @if (item.Charges.Count > 0)
+                {
+                    <details>
+                        <summary>История оплат (@item.Charges.Count)</summary>
+                        <ul>
+                            @foreach (var charge in item.Charges.OrderByDescending(c => c.DueDate))
+                            {
+                                <li>За @Ui.Date(charge.DueDate), оплачено @Ui.Date(charge.PaidOn): @Amount(charge.Amount)</li>
+                            }
+                        </ul>
+                    </details>
+                }
+            </li>
+        }
+    </ul>
+
+    @if (active.Length == 0)
+    {
+        <p class="notice">Сначала <a href="finance">добавьте счёт</a>.</p>
+    }
+    else
+    {
+        <form class="form card" @onsubmit="CreateAsync" data-form="recurring">
+            <label class="field">
+                <span>Название (например, «Интернет» или «SIM-карта»)</span>
+                <input maxlength="@Money.MaxNameLength" @bind="_name" />
+            </label>
+            <div class="row">
+                <label class="field">
+                    <span>Сумма</span>
+                    <input type="number" inputmode="decimal" step="0.01" min="0.01" @bind="_amount" />
+                </label>
+                <label class="field">
+                    <span>Период</span>
+                    <select @bind="_frequency">
+                        <option value="@RecurrenceFrequency.Weekly">Каждую неделю</option>
+                        <option value="@RecurrenceFrequency.Monthly">Каждый месяц</option>
+                        <option value="@RecurrenceFrequency.Yearly">Каждый год</option>
+                    </select>
+                </label>
+            </div>
+            <div class="row">
+                <label class="field">
+                    <span>Ближайшая оплата</span>
+                    <input type="date" @bind="_firstDue" />
+                </label>
+                <label class="field">
+                    <span>Напомнить за, дней</span>
+                    <input type="number" min="0" max="@RecurringPayment.MaxReminderDays" @bind="_remindDays" />
+                </label>
+            </div>
+            <label class="field">
+                <span>Счёт</span>
+                <select @bind="_accountId">
+                    <option value="@Guid.Empty">Выберите счёт</option>
+                    @foreach (var account in active)
+                    {
+                        <option value="@account.Id">@account.Name</option>
+                    }
+                </select>
+            </label>
+            <label class="field">
+                <span>Категория</span>
+                <select @bind="_categoryId">
+                    <option value="">Без категории</option>
+                    @foreach (var category in book.Categories.Where(c => !c.IsArchived && !c.IsIncome))
+                    {
+                        <option value="@category.Id">@book.CategoryName(category)</option>
+                    }
+                </select>
+            </label>
+            <label class="field field--inline">
+                <input type="checkbox" @bind="_isSubscription" />
+                <span>Это подписка</span>
+            </label>
+            <button type="submit" class="button">Добавить платёж</button>
+        </form>
+    }
+}
+
+@code {
+    private string _name = string.Empty;
+    private decimal? _amount;
+    private RecurrenceFrequency _frequency = RecurrenceFrequency.Monthly;
+    private DateOnly _firstDue;
+    private int _remindDays = 3;
+    private Guid _accountId;
+    private Guid? _categoryId;
+    private bool _isSubscription;
+
+    protected override Task OnInitializedAsync()
+    {
+        _firstDue = Today;
+        return ReloadAsync();
+    }
+
+    /// <summary>После изменения платежа системные напоминания пересчитываются.</summary>
+    private async Task<bool> ChangeAsync(Task<Result> operation)
+    {
+        var ok = await ApplyAsync(operation);
+        if (ok)
+        {
+            await Reminders.RescheduleAsync(CancellationToken.None);
+        }
+
+        return ok;
+    }
+
+    private async Task CreateAsync()
+    {
+        var payment = RecurringPayment.Create(_name, _amount ?? 0, _accountId, _categoryId, _frequency, _firstDue, _remindDays, _isSubscription);
+        if (Report(payment) && await ChangeAsync(Records.SaveAsync(payment.Value, CancellationToken.None)))
+        {
+            _name = string.Empty;
+            _amount = null;
+        }
+    }
+
+    private Task PayAsync(Guid id, DateOnly due)
+    {
+        var today = Today;
+        return ChangeAsync(Records.ChangeAsync<RecurringPayment>(id, p => p.Pay(due, today), CancellationToken.None));
+    }
+
+    private Task SkipAsync(Guid id) =>
+        ChangeAsync(Records.ChangeAsync<RecurringPayment>(id, p => Result.Ok(p.Skip()), CancellationToken.None));
+
+    private Task SetActiveAsync(Guid id, bool value) =>
+        ChangeAsync(Records.ChangeAsync<RecurringPayment>(id, p => Result.Ok(p with { IsActive = value }), CancellationToken.None));
+}

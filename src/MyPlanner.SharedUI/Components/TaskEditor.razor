@@ -1,0 +1,283 @@
+@using System.Globalization
+@inherits PlannerPage
+@inject TaskService Planner
+@inject FocusService Focus
+@inject RecordService Records
+
+@if (Error is not null)
+{
+    <p class="form__error" role="alert">@Error</p>
+}
+
+@if (_task is not null)
+{
+    @if (TaskRules.NeedsRethink(_task))
+    {
+        <p class="notice" data-rethink>
+            Задачу переносили уже несколько раз. Возможно, её стоит упростить или разделить на пункты чек-листа ниже.
+        </p>
+    }
+
+    <form class="form" @onsubmit="SaveAsync">
+        <label class="field">
+            <span>Название</span>
+            <input id="edit-title" maxlength="@TaskDraft.MaxTitleLength" @bind="_title" />
+        </label>
+        <label class="field">
+            <span>Описание</span>
+            <textarea rows="3" maxlength="@TaskDraft.MaxNotesLength" @bind="_notes"></textarea>
+        </label>
+        <div class="row">
+            <label class="field">
+                <span>Дата</span>
+                <input id="edit-date" type="date" @bind="_date" />
+            </label>
+            <label class="field">
+                <span>Время</span>
+                <input type="time" @bind="_time" />
+            </label>
+        </div>
+        <div class="row">
+            <label class="field">
+                <span>Приоритет</span>
+                <select @bind="_priority">
+                    <option value="@PlanPriority.None">Нет</option>
+                    <option value="@PlanPriority.Low">Низкий</option>
+                    <option value="@PlanPriority.Medium">Средний</option>
+                    <option value="@PlanPriority.High">Высокий</option>
+                </select>
+            </label>
+            <label class="field">
+                <span>Оценка, минут</span>
+                <input type="number" min="1" max="@TaskDraft.MaxEstimateMinutes" @bind="_estimate" />
+            </label>
+        </div>
+        <label class="field field--inline">
+            <input type="checkbox" @bind="_important" />
+            <span>Важная</span>
+        </label>
+        <div class="row">
+            <label class="field">
+                <span>Проект</span>
+                <input maxlength="@TaskDraft.MaxLabelLength" @bind="_project" />
+            </label>
+            <label class="field">
+                <span>Категория</span>
+                <input maxlength="@TaskDraft.MaxLabelLength" @bind="_category" />
+            </label>
+        </div>
+        <label class="field">
+            <span>Теги через запятую</span>
+            <input @bind="_tags" />
+        </label>
+        <div class="row">
+            <label class="field">
+                <span>Повтор</span>
+                <select @bind="_frequency">
+                    <option value="">Не повторять</option>
+                    <option value="@RecurrenceFrequency.Daily">По дням</option>
+                    <option value="@RecurrenceFrequency.Weekly">По неделям</option>
+                    <option value="@RecurrenceFrequency.Monthly">По месяцам</option>
+                    <option value="@RecurrenceFrequency.Yearly">По годам</option>
+                </select>
+            </label>
+            <label class="field">
+                <span>Интервал</span>
+                <input type="number" min="1" max="@RecurrenceRule.MaxInterval" @bind="_interval" />
+            </label>
+        </div>
+        <label class="field field--inline">
+            <input type="checkbox" @bind="_fromCompletion" />
+            <span>Считать следующий срок от даты выполнения</span>
+        </label>
+        <label class="field">
+            <span>Напомнить</span>
+            <select @bind="_reminder">
+                <option value="">Не напоминать</option>
+                <option value="0">В момент срока</option>
+                <option value="15">За 15 минут</option>
+                <option value="60">За час</option>
+                <option value="1440">За день</option>
+            </select>
+        </label>
+        <p class="task__meta">На Android напоминание придёт системным уведомлением (категория «Задачи»), если уведомления разрешены.</p>
+        <button type="submit" class="button" data-action="save-task">Сохранить изменения</button>
+    </form>
+
+    <h3>Чек-лист</h3>
+    <ul class="plain-list">
+        @foreach (var item in _task.Checklist)
+        {
+            <li class="row row--between" @key="item.Id">
+                <label class="field field--inline">
+                    <input type="checkbox" checked="@item.IsDone"
+                           @onchange="() => ChangeAsync(Planner.ToggleChecklistItemAsync(TaskId, item.Id, CancellationToken.None))" />
+                    <span class="@(item.IsDone ? "is-done" : null)">@item.Title</span>
+                </label>
+                <button type="button" class="button button--ghost" aria-label="Удалить пункт @item.Title"
+                        @onclick="() => ChangeAsync(Planner.RemoveChecklistItemAsync(TaskId, item.Id, CancellationToken.None))">✕</button>
+            </li>
+        }
+    </ul>
+    <form class="row" @onsubmit="AddItemAsync">
+        <label class="field">
+            <span>Новый пункт</span>
+            <input id="checklist-input" maxlength="@TaskDraft.MaxTitleLength" @bind="_newItem" />
+        </label>
+        <button type="submit" class="button button--ghost">Добавить</button>
+    </form>
+
+    <p class="task__meta" data-time>
+        План: @(_task.Details.EstimateMinutes is { } plan ? Ui.Duration(plan) : "не задан")
+        · Факт: @Ui.Duration(_spentMinutes)
+    </p>
+
+    @if (_task.CarryOvers.Count > 0)
+    {
+        <details>
+            <summary>История переносов (@_task.CarryOvers.Count)</summary>
+            <ul class="plain-list">
+                @foreach (var move in _task.CarryOvers)
+                {
+                    <li class="task__meta">
+                        @Ui.Date(DateOnly.FromDateTime(Ui.Local(move.MovedAtUtc))):
+                        @(move.From is { } from ? Ui.Date(from) : "без даты") → @(move.To is { } to ? Ui.Date(to) : "без даты")
+                    </li>
+                }
+            </ul>
+        </details>
+    }
+
+    <button type="button" class="button button--ghost" data-action="save-template" @onclick="SaveTemplateAsync">
+        @(_templateSaved ? "Шаблон сохранён" : "Сохранить как шаблон")
+    </button>
+}
+
+@code {
+    private PlanTask? _task;
+    private Guid _loadedId;
+    private int _spentMinutes;
+    private bool _templateSaved;
+    private string _newItem = string.Empty;
+
+    private string _title = string.Empty;
+    private string? _notes;
+    private DateOnly? _date;
+    private TimeOnly? _time;
+    private PlanPriority _priority;
+    private int? _estimate;
+    private bool _important;
+    private string? _project;
+    private string? _category;
+    private string _tags = string.Empty;
+    private RecurrenceFrequency? _frequency;
+    private int _interval = 1;
+    private bool _fromCompletion;
+    private string _reminder = string.Empty;
+
+    [Parameter, EditorRequired] public Guid TaskId { get; set; }
+
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loadedId == TaskId)
+        {
+            return;
+        }
+
+        _loadedId = TaskId;
+        _templateSaved = false;
+        var all = OrEmpty(await Planner.GetAllAsync(CancellationToken.None));
+        _task = all.FirstOrDefault(t => t.Id == TaskId);
+        if (_task is null)
+        {
+            Error ??= "Задача не найдена.";
+            return;
+        }
+
+        Fill(_task.Details);
+        var spent = await Focus.GetTimeSpentAsync(TaskId, CancellationToken.None);
+        _spentMinutes = spent.IsSuccess ? (int)spent.Value.TotalMinutes : 0;
+    }
+
+    private void Fill(TaskDraft details)
+    {
+        _title = details.Title;
+        _notes = details.Notes;
+        _date = details.DueDate;
+        _time = details.DueTime;
+        _priority = details.Priority;
+        _estimate = details.EstimateMinutes;
+        _important = details.IsImportant;
+        _project = details.Project;
+        _category = details.Category;
+        _tags = string.Join(", ", details.Tags);
+        _frequency = details.Recurrence?.Frequency;
+        _interval = details.Recurrence?.Interval ?? 1;
+        _fromCompletion = details.Recurrence?.FromCompletion ?? false;
+        _reminder = details.ReminderMinutesBefore?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
+    }
+
+    private async Task SaveAsync()
+    {
+        RecurrenceRule? recurrence = null;
+        if (_frequency is { } frequency)
+        {
+            var rule = RecurrenceRule.Create(frequency, _interval, _fromCompletion);
+            if (!Report(rule))
+            {
+                return;
+            }
+
+            recurrence = rule.Value;
+        }
+
+        var draft = new TaskDraft
+        {
+            Title = _title,
+            Notes = _notes,
+            DueDate = _date,
+            DueTime = _time,
+            Priority = _priority,
+            EstimateMinutes = _estimate,
+            IsImportant = _important,
+            Project = _project,
+            Category = _category,
+            Tags = _tags.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+            Recurrence = recurrence,
+            ReminderMinutesBefore = int.TryParse(_reminder, CultureInfo.InvariantCulture, out var minutes) ? minutes : null,
+        };
+
+        await ChangeAsync(Planner.UpdateAsync(TaskId, draft, CancellationToken.None));
+    }
+
+    private async Task AddItemAsync()
+    {
+        if (await ChangeAsync(Planner.AddChecklistItemAsync(TaskId, _newItem, CancellationToken.None)))
+        {
+            _newItem = string.Empty;
+        }
+    }
+
+    private async Task<bool> ChangeAsync(Task<Result<PlanTask>> operation)
+    {
+        var result = await operation;
+        if (!Report(result))
+        {
+            return false;
+        }
+
+        _task = result.Value;
+        await OnChanged.InvokeAsync();
+        return true;
+    }
+
+    private async Task SaveTemplateAsync()
+    {
+        if (_task is not null)
+        {
+            _templateSaved = Report(await Records.SaveAsync(TaskTemplate.From(_task), CancellationToken.None));
+        }
+    }
+}

@@ -1,0 +1,100 @@
+@page "/plan"
+@using MyPlanner.Domain.Scheduling
+@inherits PlannerPage
+@inject TaskService Planner
+@inject RecordService Records
+
+<header class="page-header">
+    <h1>План утра</h1>
+</header>
+
+@if (Error is not null)
+{
+    <p class="form__error" role="alert">@Error</p>
+}
+
+<section class="card" data-step="1">
+    <h2 class="card__title">1. Разобрать вчерашние задачи</h2>
+    @if (Overdue.Length == 0)
+    {
+        <p class="task__meta">Незавершённых задач с прошлых дней нет.</p>
+    }
+    @foreach (var task in Overdue)
+    {
+        <div class="row row--between" @key="task.Id">
+            <span>@task.Details.Title</span>
+            <span class="task__actions">
+                <button type="button" class="button" data-action="to-today" @onclick="() => MoveAsync(task.Id, Planner.Today)">Сегодня</button>
+                <button type="button" class="button button--ghost" @onclick="() => MoveAsync(task.Id, Planner.Today.AddDays(1))">Завтра</button>
+                <button type="button" class="button button--ghost" @onclick="() => MoveAsync(task.Id, null)">Без даты</button>
+            </span>
+        </div>
+    }
+</section>
+
+<section class="card" data-step="2">
+    <h2 class="card__title">2. Выбрать задачи на сегодня</h2>
+    @if (Candidates.Length == 0)
+    {
+        <p class="task__meta">Других задач нет.</p>
+    }
+    @foreach (var task in Candidates)
+    {
+        <div class="row row--between" @key="task.Id">
+            <span>@task.Details.Title</span>
+            <button type="button" class="button button--ghost" data-action="take" @onclick="() => MoveAsync(task.Id, Planner.Today)">Взять</button>
+        </div>
+    }
+</section>
+
+<section class="card" data-step="3">
+    <h2 class="card__title">3. Проверить доступное время</h2>
+    <p>Свободно с 08:00 до 22:00: @Ui.Duration(_freeMinutes)</p>
+    <p>Оценка задач на сегодня: @Ui.Duration(PlannedMinutes)</p>
+    @if (PlannedMinutes > _freeMinutes)
+    {
+        <p class="notice notice--warning">Задач больше, чем свободного времени. Часть можно перенести.</p>
+    }
+</section>
+
+<section class="card" data-step="4">
+    <h2 class="card__title">4. Выбрать три главные задачи</h2>
+    <TopTasks Date="Planner.Today" Tasks="TodayTasks" />
+</section>
+
+<a class="button" href="">Готово</a>
+
+@code {
+    private IReadOnlyList<PlanTask> _tasks = [];
+    private int _freeMinutes;
+
+    private PlanTask[] Overdue => _tasks.Where(t => TaskViews.IsOverdue(t, Planner.Today)).ToArray();
+
+    private PlanTask[] TodayTasks => _tasks.Where(t => t.Details.DueDate == Planner.Today).ToArray();
+
+    private PlanTask[] Candidates => _tasks
+        .Where(t => t.Details.DueDate is not { } due || due > Planner.Today)
+        .Take(20)
+        .ToArray();
+
+    private int PlannedMinutes => TodayTasks.Sum(t => t.Details.EstimateMinutes ?? 0);
+
+    protected override async Task OnInitializedAsync()
+    {
+        var events = OrEmpty(await Records.ListAsync<CalendarEvent>(CancellationToken.None));
+        var today = Planner.Today;
+        _freeMinutes = Schedule
+            .FreeSlots(Schedule.Occurrences(events, today, today), today, new TimeOnly(8, 0), new TimeOnly(22, 0))
+            .Sum(s => s.Minutes);
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync() =>
+        _tasks = OrEmpty(await Planner.QueryAsync(new TaskQuery(TaskView.AllActive), CancellationToken.None));
+
+    private async Task MoveAsync(Guid id, DateOnly? date)
+    {
+        Report(await Planner.RescheduleAsync(id, date, CancellationToken.None));
+        await LoadAsync();
+    }
+}

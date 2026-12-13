@@ -1,11 +1,18 @@
 @page "/"
-@using System.Globalization
+@using MyPlanner.Domain.Goals
+@using MyPlanner.Domain.Personal
+@using MyPlanner.Domain.Scheduling
+@using MyPlanner.Domain.Sleep
+@inherits PlannerPage
 @inject ProfileService Profiles
 @inject IConnectivityService Connectivity
+@inject TaskService Planner
+@inject FocusService Focus
+@inject RecordService Records
 @inject TimeProvider Time
 
 <header class="page-header">
-    <p class="page-header__eyebrow">@_date</p>
+    <p class="page-header__eyebrow">@_date, @Ui.Time(Ui.LocalNow(Time))</p>
     <h1>@_greeting</h1>
 </header>
 
@@ -14,30 +21,289 @@
     <StateView Kind="StateKind.Offline" Title="Нет сети" Message="Локальные данные доступны без интернета." />
 }
 
+@if (Error is not null)
+{
+    <p class="form__error" role="alert">@Error</p>
+}
+
+<nav class="chips" aria-label="Быстрые действия">
+    <button type="button" class="chip" data-action="add-task" @onclick="() => _sheet = Sheet.Task">+ Задача</button>
+    <button type="button" class="chip" data-action="add-note" @onclick="() => _sheet = Sheet.Note">+ Заметка</button>
+    <a class="chip" href="plan">План утра</a>
+    <a class="chip" href="wrapup">Завершить день</a>
+    <button type="button" class="chip" data-action="configure" @onclick="() => _sheet = Sheet.Cards">Настроить</button>
+</nav>
+
+@if (SleepStats.IsWindDownTime(TimeOnly.FromDateTime(Ui.LocalNow(Time)), _preferences.Bedtime, _preferences.WindDownMinutes))
+{
+    <p class="notice" data-wind-down>Пора готовиться ко сну: отбой в @Ui.Time(_preferences.Bedtime).</p>
+}
+
 <div class="bento">
-    <Card Title="Задачи" Badge="V0.2.0" CssClass="bento__wide">
-        <p>Запланировано: планы на день, повторы и приоритеты.</p>
-    </Card>
-    <Card Title="Намаз" Badge="V0.3.0">
-        <p>Запланировано: время намаза.</p>
-    </Card>
-    <Card Title="Погода" Badge="V0.3.0">
-        <p>Запланировано: прогноз на день.</p>
-    </Card>
+    @if (Shows("reminders") && _reminders.Count > 0)
+    {
+        <Card Title="Напоминания" CssClass="bento__wide">
+            @foreach (var task in _reminders)
+            {
+                <p @key="task.Id">@task.Details.Title</p>
+            }
+        </Card>
+    }
+
+    @if (Shows("top"))
+    {
+        <Card Title="Три главные задачи" CssClass="bento__wide">
+            @if (_top.Length == 0)
+            {
+                <p class="task__meta">Не выбраны. <a href="plan">Составить план</a></p>
+            }
+            <ul class="plain-list" data-card="top">
+                @foreach (var task in _top)
+                {
+                    <li class="row row--between" @key="task.Id">
+                        <span class="@(task.Status == PlanStatus.Done ? "is-done" : null)">@task.Details.Title</span>
+                        @if (task.Status != PlanStatus.Done)
+                        {
+                            <button type="button" class="button button--ghost" aria-label="Выполнить @task.Details.Title"
+                                    @onclick="() => CompleteAsync(task.Id)">✓</button>
+                        }
+                    </li>
+                }
+            </ul>
+        </Card>
+    }
+
+    @if (Shows("progress"))
+    {
+        <Card Title="Прогресс дня">
+            <p data-progress>@_done из @_total</p>
+            <ProgressBar Label="Прогресс дня" Value="_done" Max="_total" />
+        </Card>
+    }
+
+    @if (Shows("timer"))
+    {
+        <Card Title="Таймер">
+            @if (_session is null)
+            {
+                <p class="task__meta">Не запущен. <a href="timer">Открыть</a></p>
+            }
+            else
+            {
+                <p data-active-timer>@(_session.IsPaused ? "На паузе" : "Идёт") · @Ui.Duration((int)_session.Elapsed(Time.GetUtcNow()).TotalMinutes)</p>
+                <a href="timer">Открыть таймер</a>
+            }
+        </Card>
+    }
+
+    @if (Shows("next"))
+    {
+        <Card Title="Ближайшее событие">
+            @if (_next is null)
+            {
+                <p class="task__meta">В ближайшие 30 дней событий нет. <a href="calendar">Календарь</a></p>
+            }
+            else
+            {
+                <p>@_next.Title</p>
+                <p class="task__meta">@Ui.DayName(DateOnly.FromDateTime(_next.Start)), @Ui.Time(_next.Start)</p>
+            }
+        </Card>
+    }
+
+    @if (Shows("timeline"))
+    {
+        <Card Title="Расписание на сегодня" CssClass="bento__wide">
+            @if (_timeline.Count == 0)
+            {
+                <p class="task__meta">Нет событий и задач со временем.</p>
+            }
+            <ul class="plain-list" data-card="timeline">
+                @foreach (var item in _timeline)
+                {
+                    <li><strong>@Ui.Time(item.At)</strong> @item.Title</li>
+                }
+            </ul>
+        </Card>
+    }
+
+    @if (Shows("evening"))
+    {
+        <Card Title="Этот вечер" CssClass="bento__wide">
+            @{
+                var evening = _timeline.Where(i => i.At.Hour >= 18).ToArray();
+            }
+            @if (evening.Length == 0)
+            {
+                <p class="task__meta">Вечер свободен. Это тоже хороший план.</p>
+            }
+            <ul class="plain-list">
+                @foreach (var item in evening)
+                {
+                    <li><strong>@Ui.Time(item.At)</strong> @item.Title</li>
+                }
+            </ul>
+        </Card>
+    }
+
+    @if (Shows("goals"))
+    {
+        <Card Title="Цели недели" CssClass="bento__wide">
+            @if (_goals.Count == 0)
+            {
+                <p class="task__meta">Целей на эту неделю нет. <a href="goals">Добавить</a></p>
+            }
+            @foreach (var goal in _goals)
+            {
+                var progress = goal.Progress(_tasks);
+                <p @key="goal.Id">@goal.Title: @progress из @goal.Target</p>
+                <ProgressBar Label="@goal.Title" Value="progress" Max="goal.Target" />
+            }
+        </Card>
+    }
+
+    <TodayConnected />
 </div>
 
+<BottomSheet IsOpen="_sheet == Sheet.Task" Title="Быстрое добавление" OnClose="() => _sheet = Sheet.None">
+    <QuickAdd OnSaved="SavedAsync" />
+</BottomSheet>
+
+<BottomSheet IsOpen="_sheet == Sheet.Note" Title="Быстрая заметка" OnClose="() => _sheet = Sheet.None">
+    <QuickNote OnSaved="SavedAsync" />
+</BottomSheet>
+
+<BottomSheet IsOpen="_sheet == Sheet.Cards" Title="Карточки экрана" OnClose="() => _sheet = Sheet.None">
+    @foreach (var (key, title) in Cards)
+    {
+        <label class="field field--inline">
+            <input type="checkbox" data-card-toggle="@key" checked="@Shows(key)" @onchange="() => ToggleCardAsync(key)" />
+            <span>@title</span>
+        </label>
+    }
+</BottomSheet>
+
 @code {
+    private enum Sheet
+    {
+        None,
+        Task,
+        Note,
+        Cards,
+    }
+
+    private static readonly (string Key, string Title)[] Cards =
+    [
+        ("reminders", "Напоминания"),
+        ("top", "Три главные задачи"),
+        ("progress", "Прогресс дня"),
+        ("timer", "Таймер"),
+        ("next", "Ближайшее событие"),
+        ("timeline", "Расписание на сегодня"),
+        ("evening", "Этот вечер"),
+        ("goals", "Цели недели"),
+    ];
+
     private string _greeting = "Здравствуйте";
     private string _date = string.Empty;
+    private Sheet _sheet;
+    private Preferences _preferences = new() { WindDownMinutes = 0 };
+    private IReadOnlyList<PlanTask> _tasks = [];
+    private IReadOnlyList<PlanTask> _reminders = [];
+    private IReadOnlyList<Goal> _goals = [];
+    private IReadOnlyList<(DateTime At, string Title)> _timeline = [];
+    private PlanTask[] _top = [];
+    private Occurrence? _next;
+    private Domain.Planning.FocusSession? _session;
+    private int _done;
+    private int _total;
 
     protected override async Task OnInitializedAsync()
     {
-        _date = Time.GetLocalNow().ToString("dddd, d MMMM", CultureInfo.GetCultureInfo("ru-RU"));
+        _date = Ui.LocalNow(Time).ToString("dddd, d MMMM", Ui.Russian);
 
         var profile = await Profiles.GetAsync(CancellationToken.None);
         if (profile is { IsSuccess: true, Value: { } user })
         {
             _greeting = $"Здравствуйте, {user.DisplayName}";
         }
+
+        await LoadAsync();
+    }
+
+    private bool Shows(string key) => !_preferences.HiddenCards.Contains(key);
+
+    private async Task LoadAsync()
+    {
+        var today = Planner.Today;
+        var now = Ui.LocalNow(Time);
+
+        var preferences = await Records.GetPreferencesAsync(CancellationToken.None);
+        if (preferences.IsSuccess)
+        {
+            _preferences = preferences.Value;
+        }
+
+        _tasks = OrEmpty(await Planner.GetAllAsync(CancellationToken.None));
+        var active = _tasks.Where(t => TaskViews.IsInView(t, TaskView.AllActive, today)).ToArray();
+        var doneToday = _tasks.Count(t =>
+            !t.IsDeleted && t.CompletedAtUtc is { } done && DateOnly.FromDateTime(Ui.Local(done)) == today);
+        _done = doneToday;
+        _total = doneToday + active.Count(t => t.Details.DueDate is { } due && due <= today);
+        _reminders = TaskRules.DueReminders(active, now);
+
+        var plans = OrEmpty(await Records.ListAsync<DayPlan>(CancellationToken.None));
+        _top = (plans.FirstOrDefault(p => p.Date == today)?.TopTaskIds ?? [])
+            .Select(id => _tasks.FirstOrDefault(t => t.Id == id && !t.IsDeleted))
+            .OfType<PlanTask>()
+            .ToArray();
+
+        var events = OrEmpty(await Records.ListAsync<CalendarEvent>(CancellationToken.None));
+        _next = Schedule.Occurrences(events, today, today.AddDays(30)).FirstOrDefault(o => o.End > now);
+
+        _timeline = Schedule.Occurrences(events, today, today)
+            .Select(o => (At: o.Start, o.Title))
+            .Concat(active
+                .Where(t => t.Details.DueDate == today && t.Details.DueTime is not null)
+                .Select(t => (At: today.ToDateTime(t.Details.DueTime!.Value), t.Details.Title)))
+            .OrderBy(i => i.At)
+            .ToArray();
+
+        var weekStart = Goal.StartOf(GoalPeriod.Week, today);
+        _goals = OrEmpty(await Records.ListAsync<Goal>(CancellationToken.None))
+            .Where(g => g.Period == GoalPeriod.Week && g.PeriodStart == weekStart)
+            .ToArray();
+
+        var session = await Focus.GetActiveAsync(CancellationToken.None);
+        _session = session.IsSuccess ? session.Value : null;
+    }
+
+    private async Task CompleteAsync(Guid id)
+    {
+        Report(await Planner.CompleteAsync(id, CancellationToken.None));
+        await LoadAsync();
+    }
+
+    private async Task ToggleCardAsync(string key)
+    {
+        var changed = await Records.ChangeAsync<Preferences>(
+            Preferences.SingleId,
+            p => Result.Ok(p with
+            {
+                HiddenCards = p.HiddenCards.Contains(key)
+                    ? p.HiddenCards.Where(k => k != key).ToArray()
+                    : [.. p.HiddenCards, key],
+            }),
+            CancellationToken.None,
+            () => new Preferences());
+
+        Report(changed);
+        await LoadAsync();
+    }
+
+    private Task SavedAsync()
+    {
+        _sheet = Sheet.None;
+        return LoadAsync();
     }
 }

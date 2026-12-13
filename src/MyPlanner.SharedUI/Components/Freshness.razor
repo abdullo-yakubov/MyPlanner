@@ -1,0 +1,29 @@
+@* Источник данных, время получения, пометка об устаревании и ручное обновление. *@
+<div class="freshness">
+    <p class="task__meta">
+        Источник: @Source · получено @Ui.Local(FetchedAt).ToString("d MMMM, HH:mm", Ui.Russian)
+    </p>
+    @if (IsStale)
+    {
+        <p class="form__error" role="status" data-stale>
+            Данные устарели: показана сохранённая копия. @StaleReason
+        </p>
+    }
+    <button type="button" class="button button--ghost" disabled="@Busy" @onclick="OnRefresh">
+        @(Busy ? "Обновляется…" : "Обновить")
+    </button>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Source { get; set; } = string.Empty;
+
+    [Parameter, EditorRequired] public DateTimeOffset FetchedAt { get; set; }
+
+    [Parameter] public bool IsStale { get; set; }
+
+    [Parameter] public string? StaleReason { get; set; }
+
+    [Parameter] public bool Busy { get; set; }
+
+    [Parameter] public EventCallback OnRefresh { get; set; }
+}

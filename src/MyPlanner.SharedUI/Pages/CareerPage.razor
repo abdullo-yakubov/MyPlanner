@@ -1,0 +1,273 @@
+@page "/career"
+@using MyPlanner.Application.Notifications
+@using MyPlanner.Domain.Career
+@inherits PlannerPage
+@inject RecordService Records
+@inject TaskService Planner
+@inject ReminderService Reminders
+
+<header class="page-header">
+    <h1>Карьера и проекты</h1>
+</header>
+
+<div class="chips" role="group" aria-label="Раздел">
+    <button type="button" class="chip" aria-pressed="@(_showProjects ? "false" : "true")" @onclick="() => _showProjects = false">Отклики</button>
+    <button type="button" class="chip" aria-pressed="@(_showProjects ? "true" : "false")" @onclick="() => _showProjects = true">IT-проекты</button>
+</div>
+
+@if (Error is not null)
+{
+    <p class="form__error" role="alert">@Error</p>
+}
+
+@if (!_showProjects)
+{
+    <form class="form card" @onsubmit="AddApplicationAsync">
+        <h2 class="card__title">Новая вакансия</h2>
+        <label class="field"><span>Компания</span><input id="career-company" maxlength="@JobApplication.MaxTextLength" @bind="_company" /></label>
+        <label class="field"><span>Должность</span><input id="career-position" maxlength="@JobApplication.MaxTextLength" @bind="_position" /></label>
+        <button type="submit" class="button">Добавить</button>
+    </form>
+
+    @if (_applications.Count == 0)
+    {
+        <StateView Kind="StateKind.Empty" Title="Вакансий пока нет" Message="Добавьте компанию, на которую хотите откликнуться." />
+    }
+
+    <ul class="tasks">
+        @foreach (var application in _applications.OrderBy(a => a.IsClosed).ThenBy(a => a.FollowUpOn ?? DateOnly.MaxValue))
+        {
+            <li class="card task" @key="application.Id" data-application>
+                <p class="task__title">@application.Company — @application.Position</p>
+                <p class="task__meta">
+                    @StageName(application.Stage)
+                    @(application.NextStep is { } next ? $" · дальше: {next}" : null)
+                    @(application.FollowUpOn is { } on ? $" · напомнить {Ui.Date(on)}" : null)
+                </p>
+                <label class="field field--inline">
+                    <span>Этап</span>
+                    <select value="@application.Stage" @onchange="e => MoveAsync(application, e.Value as string)">
+                        @foreach (var stage in Enum.GetValues<ApplicationStage>())
+                        {
+                            <option value="@stage">@StageName(stage)</option>
+                        }
+                    </select>
+                </label>
+                <div class="task__actions">
+                    <button type="button" class="button button--ghost" @onclick="() => StartEdit(application)">Подробности</button>
+                    <button type="button" class="button button--ghost" @onclick="() => DeleteAsync<JobApplication>(application.Id)">
+                        @DeleteLabel(application.Id)
+                    </button>
+                </div>
+
+                @if (_editing == application.Id)
+                {
+                    <form class="form" @onsubmit="() => SaveDetailsAsync(application)">
+                        <label class="field"><span>Контактное лицо</span><input maxlength="200" @bind="_contact" /></label>
+                        <label class="field"><span>Ссылка на вакансию</span><input type="url" @bind="_url" placeholder="https://" /></label>
+                        <label class="field"><span>Следующий шаг</span><input maxlength="200" @bind="_nextStep" /></label>
+                        <label class="field"><span>Напомнить о себе</span><input type="date" @bind="_followUp" /></label>
+                        <label class="field"><span>Подготовка к интервью</span><textarea maxlength="@JobApplication.MaxNotesLength" @bind="_notes"></textarea></label>
+                        <button type="submit" class="button">Сохранить</button>
+                    </form>
+                    @if (application.VacancyUrl is { } link)
+                    {
+                        <a href="@link" target="_blank" rel="noopener noreferrer">Открыть вакансию</a>
+                    }
+                    <p class="task__meta">История: @string.Join(" → ", application.History.Select(h => $"{StageName(h.Stage)} ({Ui.Date(h.On)})"))</p>
+                }
+            </li>
+        }
+    </ul>
+}
+else
+{
+    <form class="form card" @onsubmit="AddProjectAsync">
+        <h2 class="card__title">Новый проект</h2>
+        <label class="field"><span>Название</span><input id="project-title" maxlength="200" @bind="_projectTitle" /></label>
+        <label class="field"><span>Репозиторий GitHub</span><input type="url" @bind="_gitHub" placeholder="https://github.com/…" /></label>
+        <label class="field"><span>Срок</span><input type="date" @bind="_deadline" /></label>
+        <button type="submit" class="button">Добавить проект</button>
+    </form>
+
+    <ul class="tasks">
+        @foreach (var project in _projects.OrderBy(p => p.Deadline ?? DateOnly.MaxValue))
+        {
+            <li class="card task" @key="project.Id" data-project>
+                <p class="task__title">@project.Title</p>
+                <p class="task__meta">
+                    @StageName(project.Stage) · @project.ProgressPercent%
+                    @(project.Deadline is { } due ? $" · срок {Ui.Date(due)}" : null)
+                </p>
+                <ProgressBar Label="@($"Прогресс проекта {project.Title}")" Value="project.ProgressPercent" Max="100" />
+                <label class="field field--inline">
+                    <span>Стадия</span>
+                    <select value="@project.Stage" @onchange="e => SetStageAsync(project, e.Value as string)">
+                        @foreach (var stage in Enum.GetValues<ProjectStage>())
+                        {
+                            <option value="@stage">@StageName(stage)</option>
+                        }
+                    </select>
+                </label>
+                <label class="field field--inline">
+                    <span>Готовность, %</span>
+                    <input type="number" min="0" max="100" step="5" value="@project.ProgressPercent"
+                           @onchange="e => SetProgressAsync(project, e.Value as string)" />
+                </label>
+                <div class="task__actions">
+                    @if (project.GitHubUrl is { } repository)
+                    {
+                        <a class="button button--ghost" href="@repository" target="_blank" rel="noopener noreferrer">GitHub</a>
+                    }
+                    <button type="button" class="button button--ghost" @onclick="() => DeleteAsync<ItProject>(project.Id)">@DeleteLabel(project.Id)</button>
+                </div>
+            </li>
+        }
+    </ul>
+}
+
+@code {
+    private IReadOnlyList<JobApplication> _applications = [];
+    private IReadOnlyList<ItProject> _projects = [];
+    private bool _showProjects;
+    private Guid? _editing;
+    private Guid? _confirmDelete;
+
+    private string _company = string.Empty;
+    private string _position = string.Empty;
+
+    private string? _contact;
+    private string? _url;
+    private string? _nextStep;
+    private DateOnly? _followUp;
+    private string? _notes;
+
+    private string _projectTitle = string.Empty;
+    private string? _gitHub;
+    private DateOnly? _deadline;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _applications = OrEmpty(await Records.ListAsync<JobApplication>(CancellationToken.None));
+        _projects = OrEmpty(await Records.ListAsync<ItProject>(CancellationToken.None));
+    }
+
+    private async Task<bool> SaveAsync<T>(T document)
+        where T : class, Domain.Common.IDocument
+    {
+        if (!Report(await Records.SaveAsync(document, CancellationToken.None)))
+        {
+            return false;
+        }
+
+        await LoadAsync();
+        await Reminders.RescheduleAsync(CancellationToken.None);
+        return true;
+    }
+
+    private async Task AddApplicationAsync()
+    {
+        var created = JobApplication.Create(_company, _position, Planner.Today);
+        if (Report(created) && await SaveAsync(created.Value))
+        {
+            _company = string.Empty;
+            _position = string.Empty;
+        }
+    }
+
+    private async Task MoveAsync(JobApplication application, string? value)
+    {
+        if (Enum.TryParse<ApplicationStage>(value, out var stage))
+        {
+            await SaveAsync(application.MoveTo(stage, Planner.Today));
+        }
+    }
+
+    private void StartEdit(JobApplication application)
+    {
+        _editing = _editing == application.Id ? null : application.Id;
+        _contact = application.Contact;
+        _url = application.VacancyUrl;
+        _nextStep = application.NextStep;
+        _followUp = application.FollowUpOn;
+        _notes = application.PreparationNotes;
+    }
+
+    private async Task SaveDetailsAsync(JobApplication application)
+    {
+        var edited = application.Edit(_contact, _url, _nextStep, _followUp, _notes);
+        if (Report(edited) && await SaveAsync(edited.Value))
+        {
+            _editing = null;
+        }
+    }
+
+    private async Task AddProjectAsync()
+    {
+        var created = ItProject.Create(_projectTitle, _gitHub, _deadline);
+        if (Report(created) && await SaveAsync(created.Value))
+        {
+            _projectTitle = string.Empty;
+            _gitHub = null;
+            _deadline = null;
+        }
+    }
+
+    private async Task SetStageAsync(ItProject project, string? value)
+    {
+        if (Enum.TryParse<ProjectStage>(value, out var stage))
+        {
+            await SaveAsync(project with { Stage = stage });
+        }
+    }
+
+    private async Task SetProgressAsync(ItProject project, string? value)
+    {
+        if (int.TryParse(value, out var percent))
+        {
+            await SaveAsync(project.WithProgress(percent));
+        }
+    }
+
+    private async Task DeleteAsync<T>(Guid id)
+        where T : class, Domain.Common.IDocument
+    {
+        if (_confirmDelete != id)
+        {
+            _confirmDelete = id;
+            return;
+        }
+
+        _confirmDelete = null;
+        if (Report(await Records.DeleteAsync<T>(id, CancellationToken.None)))
+        {
+            await LoadAsync();
+            await Reminders.RescheduleAsync(CancellationToken.None);
+        }
+    }
+
+    private string DeleteLabel(Guid id) => _confirmDelete == id ? "Точно удалить?" : "Удалить";
+
+    private static string StageName(ApplicationStage stage) => stage switch
+    {
+        ApplicationStage.Interested => "Интересно",
+        ApplicationStage.Applied => "Отклик отправлен",
+        ApplicationStage.Screening => "Первичный отбор",
+        ApplicationStage.Interview => "Интервью",
+        ApplicationStage.Offer => "Предложение",
+        ApplicationStage.Accepted => "Принято",
+        _ => "Отказ",
+    };
+
+    private static string StageName(ProjectStage stage) => stage switch
+    {
+        ProjectStage.Idea => "Идея",
+        ProjectStage.Design => "Проектирование",
+        ProjectStage.Development => "Разработка",
+        ProjectStage.Testing => "Тестирование",
+        ProjectStage.Released => "Выпущен",
+        _ => "Приостановлен",
+    };
+}

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="shortcut_tasks">Задачи</string>
+  <string name="shortcut_tasks_long">Открыть задачи</string>
+  <string name="shortcut_prayer">Намаз</string>
+  <string name="shortcut_prayer_long">Расписание намаза</string>
+  <string name="shortcut_calendar">Календарь</string>
+  <string name="shortcut_calendar_long">Открыть календарь</string>
+  <string name="shortcut_notes">Заметки</string>
+  <string name="shortcut_notes_long">Открыть заметки</string>
+</resources>

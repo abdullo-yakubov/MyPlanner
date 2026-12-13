@@ -1,0 +1,40 @@
+@* Свайп по горизонтали. Те же действия всегда доступны кнопками. *@
+<div class="swipe" @onpointerdown="Start" @onpointerup="EndAsync" @onpointercancel="Cancel">
+    @ChildContent
+</div>
+
+@code {
+    private const double Threshold = 80;
+
+    private (double X, double Y)? _origin;
+
+    [Parameter] public EventCallback OnSwipeRight { get; set; }
+
+    [Parameter] public EventCallback OnSwipeLeft { get; set; }
+
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private void Start(PointerEventArgs args) => _origin = (args.ClientX, args.ClientY);
+
+    private void Cancel() => _origin = null;
+
+    private Task EndAsync(PointerEventArgs args)
+    {
+        if (_origin is not { } origin)
+        {
+            return Task.CompletedTask;
+        }
+
+        _origin = null;
+        var dx = args.ClientX - origin.X;
+        var dy = args.ClientY - origin.Y;
+
+        // Вертикальное движение — это прокрутка списка, а не свайп.
+        if (Math.Abs(dx) < Threshold || Math.Abs(dy) > Math.Abs(dx) / 2)
+        {
+            return Task.CompletedTask;
+        }
+
+        return dx > 0 ? OnSwipeRight.InvokeAsync() : OnSwipeLeft.InvokeAsync();
+    }
+}

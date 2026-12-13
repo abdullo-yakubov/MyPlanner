@@ -4,4 +4,20 @@
   <application android:allowBackup="false" android:icon="@mipmap/appicon" android:roundIcon="@mipmap/appicon_round" android:supportsRtl="true" />
   <uses-permission android:name="android.permission.INTERNET" />
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <!-- navigator.vibrate в SharedUI: тактильный отклик при отметке задачи или привычки. -->
+  <uses-permission android:name="android.permission.VIBRATE" />
+  <!-- V0.3.0: локальные уведомления. POST_NOTIFICATIONS запрашивается во время работы (Android 13+). -->
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <!-- Точные будильники для намаза и пар. На Android 14+ разрешение по умолчанию не выдано: пользователь включает его в настройках. -->
+  <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+  <!-- Восстановление будильников после перезагрузки, смены времени и часового пояса. -->
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+  <!-- Биометрическое разблокирование: дополняет PIN-код. -->
+  <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+  <!-- Видимость системного распознавателя речи (Android 11+). Разрешение на микрофон не запрашивается. -->
+  <queries>
+    <intent>
+      <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+    </intent>
+  </queries>
 </manifest>

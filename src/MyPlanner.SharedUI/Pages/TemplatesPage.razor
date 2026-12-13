@@ -1,0 +1,103 @@
+@page "/templates"
+@inherits PlannerPage
+@inject TaskService Planner
+@inject RecordService Records
+
+<header class="page-header">
+    <h1>Шаблоны задач</h1>
+</header>
+
+@if (Error is not null)
+{
+    <p class="form__error" role="alert">@Error</p>
+}
+
+@if (_message is not null)
+{
+    <p class="notice" role="status">@_message</p>
+}
+
+<form class="form card" @onsubmit="CreateAsync">
+    <label class="field">
+        <span>Название шаблона</span>
+        <input id="template-title" maxlength="@TaskDraft.MaxTitleLength" @bind="_title" />
+    </label>
+    <label class="field">
+        <span>Пункты чек-листа, каждый с новой строки</span>
+        <textarea id="template-items" rows="3" @bind="_items"></textarea>
+    </label>
+    <button type="submit" class="button">Добавить шаблон</button>
+</form>
+
+@if (_templates.Count == 0)
+{
+    <StateView Kind="StateKind.Empty" Title="Шаблонов пока нет" Message="Создайте шаблон здесь или сохраните его из карточки задачи." />
+}
+
+<ul class="tasks">
+    @foreach (var template in _templates)
+    {
+        <li class="card task" @key="template.Id">
+            <p class="task__title">@template.Title</p>
+            @if (template.Checklist.Count > 0)
+            {
+                <p class="task__meta">@string.Join(" · ", template.Checklist)</p>
+            }
+            <div class="task__actions">
+                <button type="button" class="button" data-action="use-template" @onclick="() => UseAsync(template, Planner.Today)">На сегодня</button>
+                <button type="button" class="button button--ghost" @onclick="() => UseAsync(template, null)">Во входящие</button>
+                <button type="button" class="button button--ghost" @onclick="() => DeleteAsync(template.Id)">Удалить шаблон</button>
+            </div>
+        </li>
+    }
+</ul>
+
+@code {
+    private IReadOnlyList<TaskTemplate> _templates = [];
+    private string _title = string.Empty;
+    private string _items = string.Empty;
+    private string? _message;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync() =>
+        _templates = OrEmpty(await Records.ListAsync<TaskTemplate>(CancellationToken.None))
+            .OrderBy(t => t.Title, StringComparer.CurrentCultureIgnoreCase)
+            .ToArray();
+
+    private async Task CreateAsync()
+    {
+        var title = _title.Trim();
+        if (title.Length == 0)
+        {
+            Error = "Введите название шаблона.";
+            return;
+        }
+
+        var template = new TaskTemplate
+        {
+            Id = Guid.NewGuid(),
+            Title = title,
+            Checklist = _items.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+        };
+
+        if (Report(await Records.SaveAsync(template, CancellationToken.None)))
+        {
+            _title = string.Empty;
+            _items = string.Empty;
+            await LoadAsync();
+        }
+    }
+
+    private async Task UseAsync(TaskTemplate template, DateOnly? date)
+    {
+        var created = await Planner.CreateFromTemplateAsync(template, date, CancellationToken.None);
+        _message = Report(created) ? $"Задача «{created.Value.Details.Title}» создана." : null;
+    }
+
+    private async Task DeleteAsync(Guid id)
+    {
+        Report(await Records.DeleteAsync<TaskTemplate>(id, CancellationToken.None));
+        await LoadAsync();
+    }
+}

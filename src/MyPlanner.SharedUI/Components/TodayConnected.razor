@@ -1,0 +1,78 @@
+@using MyPlanner.Application.Integration
+@using MyPlanner.Domain.Prayer
+@inject ConnectedService Connected
+@inject TimeProvider Clock
+
+<Card Title="Намаз">
+    @if (_next is not null)
+    {
+        <p data-next-prayer>@PrayerNames.DisplayName(_next.Name) — @Ui.Time(Ui.Local(_next.At))</p>
+        <p class="task__meta">Через @Ui.Duration((int)Math.Max(0, (_next.At - Clock.GetUtcNow()).TotalMinutes))</p>
+    }
+    else if (_loaded)
+    {
+        <p>Расписание пока недоступно.</p>
+    }
+    else
+    {
+        <p>Загружаем…</p>
+    }
+    <a href="prayer">Расписание намаза</a>
+</Card>
+
+<Card Title="Погода">
+    @if (_weather is { } outcome)
+    {
+        <p data-weather>
+            @WeatherIcons.For(outcome.Value.Current.Condition, outcome.Value.Current.IsDay)
+            @Math.Round(outcome.Value.Current.TemperatureC)°, @outcome.Value.Current.ConditionText
+        </p>
+        <p class="task__meta">
+            @outcome.Value.LocationName · обновлено @Ui.Time(Ui.Local(outcome.FetchedAt))
+            @if (outcome.IsStale)
+            {
+                <text> · данные устарели</text>
+            }
+        </p>
+    }
+    else if (_loaded)
+    {
+        <p>Прогноза пока нет — нужен интернет.</p>
+    }
+    else
+    {
+        <p>Загружаем…</p>
+    }
+    <a href="weather">Подробный прогноз</a>
+</Card>
+
+@code {
+    private ScheduledPrayer? _next;
+    private FetchOutcome<MyPlanner.Domain.Weather.WeatherForecast>? _weather;
+    private bool _loaded;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        // Сеть не блокирует показ экрана: карточки заполняются после первого рендера.
+        var today = DateOnly.FromDateTime(Ui.LocalNow(Clock));
+        var prayers = await Connected.GetPrayerDaysAsync(today, 2, false, CancellationToken.None);
+        if (prayers.IsSuccess)
+        {
+            _next = PrayerTimeline.FindNext(Clock.GetUtcNow(), prayers.Value.Value.SelectMany(d => d.Timeline));
+        }
+
+        var weather = await Connected.GetWeatherAsync(false, CancellationToken.None);
+        if (weather.IsSuccess)
+        {
+            _weather = weather.Value;
+        }
+
+        _loaded = true;
+        StateHasChanged();
+    }
+}

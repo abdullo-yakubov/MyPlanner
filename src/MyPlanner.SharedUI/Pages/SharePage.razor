@@ -1,0 +1,88 @@
+@page "/share"
+@using MyPlanner.Application.Device
+@inherits PlannerPage
+@implements IDisposable
+@inject AppInbox Inbox
+@inject TaskService Planner
+@inject RecordService Records
+@inject TimeProvider Clock
+@inject NavigationManager Navigation
+
+<header class="page-header">
+    <h1>Полученный текст</h1>
+</header>
+
+@if (Error is not null)
+{
+    <p class="form__error" role="alert">@Error</p>
+}
+
+@if (_text is null)
+{
+    <StateView Kind="StateKind.Empty" Title="Нет полученного текста" Message="Поделитесь текстом из другого приложения, и он появится здесь." />
+}
+else
+{
+    <div class="card">
+        <p>Проверьте текст перед сохранением. Он не будет сохранён без вашего решения.</p>
+        <label class="field">
+            <span>Текст</span>
+            <textarea id="share-text" maxlength="@AppInbox.MaxSharedTextLength" @bind="_text"></textarea>
+        </label>
+        <div class="task__actions">
+            <button type="button" class="button" @onclick="AddTaskAsync">Создать задачу</button>
+            <button type="button" class="button button--ghost" @onclick="AddNoteAsync">Сохранить как заметку</button>
+            <button type="button" class="button button--ghost" @onclick="Discard">Отклонить</button>
+        </div>
+    </div>
+}
+
+@code {
+    private string? _text;
+
+    protected override void OnInitialized()
+    {
+        _text = Inbox.SharedText;
+        Inbox.Changed += OnChanged;
+    }
+
+    private void OnChanged() => _ = InvokeAsync(() =>
+    {
+        _text = Inbox.SharedText;
+        StateHasChanged();
+    });
+
+    private async Task AddTaskAsync()
+    {
+        var title = (_text ?? string.Empty).Trim().Split('\n')[0].Trim();
+        var draft = new TaskDraft { Title = title.Length > 200 ? title[..200] : title, Notes = _text };
+        var result = await Planner.CreateAsync(draft, CancellationToken.None);
+        if (Report(result))
+        {
+            Finish("tasks");
+        }
+    }
+
+    private async Task AddNoteAsync()
+    {
+        var note = Domain.Notes.Note.Create(_text ?? string.Empty, null, Clock.GetUtcNow());
+        if (Report(note) && Report(await Records.SaveAsync(note.Value, CancellationToken.None)))
+        {
+            Finish("notes");
+        }
+    }
+
+    private void Discard() => Finish(null);
+
+    private void Finish(string? route)
+    {
+        Inbox.ClearSharedText();
+        _text = null;
+        if (route is not null)
+        {
+            Navigation.NavigateTo(route);
+        }
+    }
+
+    public void Dispose() => Inbox.Changed -= OnChanged;
+}

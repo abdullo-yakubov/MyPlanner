@@ -1,0 +1,243 @@
+@page "/ramadan"
+@using System.Globalization
+@using MyPlanner.Application.Integration
+@using MyPlanner.Application.Notifications
+@using MyPlanner.Domain.Prayer
+@using MyPlanner.Domain.Worship
+@inherits PlannerPage
+@inject ConnectedService Connected
+@inject RecordService Records
+@inject TaskService Planner
+@inject ReminderService Reminders
+
+<header class="page-header">
+    <h1>Рамадан</h1>
+</header>
+
+<nav class="chips" aria-label="Связанные разделы">
+    <a class="chip" href="prayer">Намаз</a>
+    <a class="chip" href="dhikr">Зикр</a>
+</nav>
+
+@if (Error is not null)
+{
+    <p class="form__error" role="alert">@Error</p>
+}
+
+@if (_plan is not null)
+{
+    var today = Planner.Today;
+
+    @if (!_plan.IsConfirmed)
+    {
+        <p class="form__error" role="status" data-preliminary>
+            Даты предварительные (расчёт по календарю Умм аль-Кура). Подтвердите их после официального объявления.
+        </p>
+    }
+
+    <form class="form card" @onsubmit="SavePlanAsync">
+        <h2 class="card__title">Даты и напоминания</h2>
+        <label class="field">
+            <span>Первый день поста</span>
+            <input type="date" id="ramadan-start" @bind="_start" />
+        </label>
+        <label class="field">
+            <span>Последний день поста</span>
+            <input type="date" id="ramadan-end" @bind="_end" />
+        </label>
+        <label class="field field--inline">
+            <input type="checkbox" id="ramadan-confirmed" @bind="_confirmed" />
+            <span>Даты подтверждены</span>
+        </label>
+        <label class="field">
+            <span>Напомнить о сухуре за, минут</span>
+            <input type="number" min="0" max="@RamadanPlan.MaxLeadMinutes" @bind="_suhoorLead" />
+        </label>
+        <label class="field">
+            <span>Напомнить об ифтаре за, минут</span>
+            <input type="number" min="0" max="@RamadanPlan.MaxLeadMinutes" @bind="_iftarLead" />
+        </label>
+        <button type="submit" class="button">Сохранить</button>
+    </form>
+
+    <Card Title="@($"Времена на {Ui.DayName(TimesDate)}")">
+        @if (_day is null)
+        {
+            <p>Расписание не загружено. Нужно подключение к интернету.</p>
+        }
+        else
+        {
+            <ul class="rows">
+                <li class="row"><span>Имсак (конец сухура с запасом)</span><strong data-imsak>@(_day.Calculated.Imsak is { } imsak ? Ui.Time(imsak) : "нет данных")</strong></li>
+                <li class="row"><span>Бомдод (Фаджр) — начало поста</span><strong data-fajr>@At(PrayerName.Fajr)</strong></li>
+                <li class="row"><span>Ифтар (Шом, Магриб)</span><strong data-iftar>@At(PrayerName.Maghrib)</strong></li>
+            </ul>
+            <p class="task__meta">Источник: AlAdhan. Время расчётное, сверьтесь с расписанием местной мечети.</p>
+            <button type="button" class="button button--ghost" @onclick="CreateDayTasksAsync">Добавить дела дня Рамадана</button>
+            @if (_message is not null)
+            {
+                <p role="status">@_message</p>
+            }
+        }
+    </Card>
+
+    <section class="card">
+        <h2 class="card__title">Календарь поста</h2>
+        <p class="task__meta">Нажатие меняет отметку: нет → пост соблюдён → пропущен. Это личный дневник, баллы не начисляются.</p>
+        <div class="day-grid">
+            @foreach (var date in _plan.AllDays())
+            {
+                var status = _plan.Days.TryGetValue(date, out var value) ? value : (FastStatus?)null;
+                <button type="button" class="chip" @key="date" disabled="@(date > today)"
+                        aria-label="@($"{Ui.Date(date)}: {StatusName(status)}")" data-fast-day
+                        @onclick="() => CycleAsync(date)">
+                    @(date.DayNumber - _plan.Start.DayNumber + 1) @Mark(date, status)
+                </button>
+            }
+        </div>
+        <p class="task__meta">✓ соблюдён · ✕ пропущен · ↺ восполнен</p>
+    </section>
+
+    @if (_plan.AwaitingMakeUp.Count > 0)
+    {
+        <Card Title="Дни к восполнению">
+            <ul class="rows">
+                @foreach (var missed in _plan.AwaitingMakeUp)
+                {
+                    <li class="row" @key="missed">
+                        <span>@Ui.Date(missed)</span>
+                        <button type="button" class="button button--ghost" @onclick="() => MakeUpAsync(missed)">Восполнен сегодня</button>
+                    </li>
+                }
+            </ul>
+        </Card>
+    }
+}
+
+@code {
+    private RamadanPlan? _plan;
+    private PrayerDaySchedule? _day;
+    private DateOnly _start;
+    private DateOnly _end;
+    private bool _confirmed;
+    private int _suhoorLead;
+    private int _iftarLead;
+    private string? _message;
+
+    /// <summary>Во время Рамадана — сегодня, до его начала — первый день.</summary>
+    private DateOnly TimesDate => _plan is { } plan && plan.Start > Planner.Today ? plan.Start : Planner.Today;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        var days = await Connected.GetPrayerDaysAsync(TimesDate, 1, false, CancellationToken.None);
+        _day = days.IsSuccess ? days.Value.Value.FirstOrDefault() : null;
+    }
+
+    private async Task LoadAsync()
+    {
+        var plans = OrEmpty(await Records.ListAsync<RamadanPlan>(CancellationToken.None));
+        var today = Planner.Today;
+        // Текущий или будущий период; прошлый остаётся, пока есть невосполненные дни.
+        _plan = plans.Where(p => p.End >= today || p.AwaitingMakeUp.Count > 0).OrderBy(p => p.Start).FirstOrDefault()
+            ?? RamadanPlan.Preliminary(today);
+        _start = _plan.Start;
+        _end = _plan.End;
+        _confirmed = _plan.IsConfirmed;
+        _suhoorLead = _plan.SuhoorLeadMinutes;
+        _iftarLead = _plan.IftarLeadMinutes;
+    }
+
+    private async Task SavePlanAsync()
+    {
+        var created = RamadanPlan.Create(_start, _end, _confirmed);
+        if (!Report(created) || _plan is null)
+        {
+            return;
+        }
+
+        var start = _start;
+        var end = _end;
+        // Отметки внутри нового периода сохраняются.
+        var days = _plan.Days.Where(d => d.Key >= start && d.Key <= end).ToDictionary(d => d.Key, d => d.Value);
+        var plan = created.Value with
+        {
+            Id = created.Value.Id == _plan.Id || days.Count > 0 ? _plan.Id : created.Value.Id,
+            SuhoorLeadMinutes = Math.Clamp(_suhoorLead, 0, RamadanPlan.MaxLeadMinutes),
+            IftarLeadMinutes = Math.Clamp(_iftarLead, 0, RamadanPlan.MaxLeadMinutes),
+            Days = days,
+            MadeUp = _plan.MadeUp.Where(d => days.ContainsKey(d.Key)).ToDictionary(d => d.Key, d => d.Value),
+        };
+
+        if (Report(await Records.SaveAsync(plan, CancellationToken.None)))
+        {
+            await LoadAsync();
+            await Reminders.RescheduleAsync(CancellationToken.None);
+        }
+    }
+
+    private Task CycleAsync(DateOnly date)
+    {
+        FastStatus? next = _plan!.Days.TryGetValue(date, out var current)
+            ? current == FastStatus.Fasted ? FastStatus.Missed : null
+            : FastStatus.Fasted;
+        return ChangeAsync(p => p.Mark(date, next, Planner.Today));
+    }
+
+    private Task MakeUpAsync(DateOnly missed) => ChangeAsync(p => p.MakeUp(missed, Planner.Today));
+
+    private async Task ChangeAsync(Func<RamadanPlan, Result<RamadanPlan>> change)
+    {
+        var plan = _plan!;
+        var saved = await Records.ChangeAsync(plan.Id, change, CancellationToken.None, () => plan);
+        if (Report(saved))
+        {
+            await LoadAsync();
+        }
+    }
+
+    private async Task CreateDayTasksAsync()
+    {
+        if (_day is null || _plan is null)
+        {
+            return;
+        }
+
+        var date = _day.Calculated.Date;
+        var iftar = TimeOf(PrayerName.Maghrib);
+        TaskDraft[] drafts =
+        [
+            new() { Title = "Приготовить продукты для сухура", DueDate = date, DueTime = new TimeOnly(21, 0), Category = "Рамадан" },
+            new() { Title = "Приготовить ифтар", DueDate = date, DueTime = iftar?.AddHours(-1), Category = "Рамадан" },
+        ];
+
+        foreach (var draft in drafts)
+        {
+            if (!Report(await Planner.CreateAsync(draft, CancellationToken.None)))
+            {
+                return;
+            }
+        }
+
+        _message = $"Дела добавлены на {Ui.Date(date)}.";
+    }
+
+    private TimeOnly? TimeOf(PrayerName name) =>
+        _day?.Timeline.FirstOrDefault(p => p.Name == name) is { } prayer ? TimeOnly.FromDateTime(prayer.At.DateTime) : null;
+
+    private string At(PrayerName name) => TimeOf(name) is { } time ? Ui.Time(time) : "нет данных";
+
+    private string Mark(DateOnly date, FastStatus? status) => status switch
+    {
+        FastStatus.Fasted => "✓",
+        FastStatus.Missed => _plan!.MadeUp.ContainsKey(date) ? "↺" : "✕",
+        _ => string.Empty,
+    };
+
+    private static string StatusName(FastStatus? status) => status switch
+    {
+        FastStatus.Fasted => "пост соблюдён",
+        FastStatus.Missed => "пропущен",
+        _ => "без отметки",
+    };
+}

@@ -1,0 +1,15 @@
+@{
+    var percent = Ui.Percent(Value, Max);
+}
+<div class="progress" role="progressbar" aria-label="@Label" aria-valuemin="0" aria-valuemax="@Max"
+     aria-valuenow="@Math.Min(Value, Max)">
+    <div class="progress__fill" style="width: @(percent)%"></div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+
+    [Parameter] public int Value { get; set; }
+
+    [Parameter] public int Max { get; set; }
+}

@@ -1,0 +1,171 @@
+@page "/sleep"
+@using MyPlanner.Domain.Personal
+@using MyPlanner.Domain.Sleep
+@inherits PlannerPage
+@inject RecordService Records
+@inject TaskService Planner
+
+<header class="page-header">
+    <h1>Сон</h1>
+</header>
+
+<p class="task__meta">Это ваши собственные записи и приблизительные расчёты, а не медицинские измерения.</p>
+
+@if (Error is not null)
+{
+    <p class="form__error" role="alert">@Error</p>
+}
+
+<form class="form card" @onsubmit="SaveEntryAsync">
+    <h2 class="card__title">Записать сон</h2>
+    <label class="field">
+        <span>Дата пробуждения</span>
+        <input type="date" max="@Planner.Today.ToString("O")" @bind="_date" />
+    </label>
+    <div class="row">
+        <label class="field">
+            <span>Лёг(ла)</span>
+            <input id="sleep-bed" type="time" @bind="_bed" />
+        </label>
+        <label class="field">
+            <span>Проснулся(лась)</span>
+            <input id="sleep-wake" type="time" @bind="_wake" />
+        </label>
+    </div>
+    <button type="submit" class="button" data-action="save-sleep">Сохранить</button>
+</form>
+
+<section class="card">
+    <h2 class="card__title">График</h2>
+    <fieldset class="segmented">
+        <legend>Период</legend>
+        <button type="button" class="segmented__option" aria-pressed="@(_days == 7 ? "true" : "false")" @onclick="() => _days = 7">Неделя</button>
+        <button type="button" class="segmented__option" data-range="month" aria-pressed="@(_days == 30 ? "true" : "false")" @onclick="() => _days = 30">Месяц</button>
+    </fieldset>
+    @{
+        var series = SleepStats.Series(_entries, Planner.Today, _days);
+        var scale = Math.Max(_preferences.SleepGoalMinutes, series.Max(d => d.Minutes ?? 0));
+    }
+    <div class="bars" role="img" aria-label="Длительность сна по дням">
+        @foreach (var day in series)
+        {
+            <div class="bars__item" title="@Ui.Date(day.Date): @(day.Minutes is { } m ? Ui.Duration(m) : "нет записи")">
+                <div class="bars__fill" style="height: @(Ui.Percent(day.Minutes ?? 0, scale))%"></div>
+            </div>
+        }
+    </div>
+    <p data-debt>
+        Оценочный дефицит за 7 дней: @Ui.Duration(SleepStats.WeeklyDebtMinutes(_entries, Planner.Today, _preferences.SleepGoalMinutes))
+    </p>
+    <p class="task__meta">Учитываются только дни с записями.</p>
+</section>
+
+<form class="form card" @onsubmit="SavePreferencesAsync">
+    <h2 class="card__title">Цель и отбой</h2>
+    <label class="field">
+        <span>Цель сна, часов</span>
+        <input type="number" min="1" max="16" step="0.5" @bind="_goalHours" />
+    </label>
+    <label class="field">
+        <span>Планируемый отбой</span>
+        <input type="time" @bind="_bedtime" />
+    </label>
+    <label class="field">
+        <span>Напомнить о подготовке за, минут (0 — не напоминать)</span>
+        <input type="number" min="0" max="240" @bind="_windDown" />
+    </label>
+    <p class="task__meta">Напоминание появляется на экране «Сегодня», пока приложение открыто.</p>
+    <button type="submit" class="button">@(_preferencesSaved ? "Сохранено" : "Сохранить настройки")</button>
+</form>
+
+@if (_entries.Count == 0)
+{
+    <StateView Kind="StateKind.Empty" Title="Записей пока нет" Message="Добавьте первую запись сверху." />
+}
+
+<ul class="tasks">
+    @foreach (var entry in _entries.OrderByDescending(e => e.Date).Take(30))
+    {
+        <li class="card row row--between" @key="entry.Id" data-sleep>
+            <span>@Ui.Date(entry.Date): @Ui.Time(entry.Bedtime)–@Ui.Time(entry.WakeTime) · @Ui.Duration(entry.Minutes)</span>
+            <button type="button" class="button button--ghost" aria-label="Удалить запись @Ui.Date(entry.Date)"
+                    @onclick="() => DeleteAsync(entry.Id)">✕</button>
+        </li>
+    }
+</ul>
+
+@code {
+    private IReadOnlyList<SleepEntry> _entries = [];
+    private Preferences _preferences = new();
+    private DateOnly _date;
+    private TimeOnly _bed = new(23, 0);
+    private TimeOnly _wake = new(7, 0);
+    private int _days = 7;
+    private double _goalHours = 8;
+    private TimeOnly _bedtime = new(23, 0);
+    private int _windDown = 30;
+    private bool _preferencesSaved;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _date = Planner.Today;
+        var preferences = await Records.GetPreferencesAsync(CancellationToken.None);
+        if (Report(preferences))
+        {
+            _preferences = preferences.Value;
+            _goalHours = _preferences.SleepGoalMinutes / 60.0;
+            _bedtime = _preferences.Bedtime;
+            _windDown = _preferences.WindDownMinutes;
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync() => _entries = OrEmpty(await Records.ListAsync<SleepEntry>(CancellationToken.None));
+
+    private async Task SaveEntryAsync()
+    {
+        if (_date > Planner.Today)
+        {
+            Error = "Нельзя записать сон из будущего.";
+            return;
+        }
+
+        var entry = SleepEntry.Create(_date, _bed, _wake);
+        if (Report(entry) && Report(await Records.SaveAsync(entry.Value, CancellationToken.None)))
+        {
+            await LoadAsync();
+        }
+    }
+
+    private async Task SavePreferencesAsync()
+    {
+        _preferencesSaved = false;
+
+        // Читаем заново, чтобы не затереть настройки, изменённые на других экранах.
+        var current = await Records.GetPreferencesAsync(CancellationToken.None);
+        if (!Report(current))
+        {
+            return;
+        }
+
+        var changed = (current.Value with
+        {
+            SleepGoalMinutes = (int)Math.Round(_goalHours * 60),
+            Bedtime = _bedtime,
+            WindDownMinutes = _windDown,
+        }).Validate();
+
+        if (Report(changed) && Report(await Records.SaveAsync(changed.Value, CancellationToken.None)))
+        {
+            _preferences = changed.Value;
+            _preferencesSaved = true;
+        }
+    }
+
+    private async Task DeleteAsync(Guid id)
+    {
+        Report(await Records.DeleteAsync<SleepEntry>(id, CancellationToken.None));
+        await LoadAsync();
+    }
+}

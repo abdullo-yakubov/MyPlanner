@@ -1,0 +1,44 @@
+@{
+    var max = Columns.Count == 0 ? 0 : Columns.Max(c => c.Values.Sum());
+}
+@if (max > 0)
+{
+    <div class="chart-bars" role="img" aria-label="@Label">
+        @foreach (var column in Columns)
+        {
+            <div class="chart-bars__column" title="@column.Label: @Format(column.Values.Sum())">
+                <div class="chart-bars__track">
+                    @for (var i = 0; i < column.Values.Count; i++)
+                    {
+                        <div style="height: @(ChartData.N(column.Values[i] * 100 / max))%; background: @ChartData.Color(i)"></div>
+                    }
+                </div>
+                <span class="chart-bars__label">@column.Label</span>
+            </div>
+        }
+    </div>
+    <ul class="chart-legend">
+        @for (var i = 0; i < Series.Count; i++)
+        {
+            var index = i;
+            <li>
+                <span class="chart-legend__dot" style="background: @ChartData.Color(index)"></span>
+                @Series[index] — @Format(Columns.Sum(c => c.Values[index]))
+            </li>
+        }
+    </ul>
+}
+else
+{
+    <p class="task__meta">Нет данных за период.</p>
+}
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+
+    [Parameter, EditorRequired] public IReadOnlyList<string> Series { get; set; } = [];
+
+    [Parameter, EditorRequired] public IReadOnlyList<StackColumn> Columns { get; set; } = [];
+
+    [Parameter] public Func<double, string> Format { get; set; } = ChartData.N;
+}

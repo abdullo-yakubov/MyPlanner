@@ -1,0 +1,89 @@
+@* Быстрый ввод задачи: сначала показываем распознанное, потом сохраняем. *@
+@inject TaskService Planner
+@inject ISpeechInput Speech
+
+<form class="form" @onsubmit="Preview">
+    <label class="field">
+        <span>Что нужно сделать?</span>
+        <input id="quick-input" maxlength="500" autocomplete="off" @bind="_input" @bind:event="oninput" @bind:after="() => _preview = null" />
+    </label>
+    <p class="task__meta">Например: Позвонить маме завтра в 18:00 #семья @@Дом !высокий 15 мин</p>
+    @if (Speech.IsSupported)
+    {
+        <button type="button" class="button button--ghost" data-action="dictate" disabled="@_listening" @onclick="DictateAsync">Продиктовать</button>
+        <p class="task__meta">Речь распознаёт служба Android, она может отправлять запись на свои серверы.</p>
+    }
+    @if (_error is not null)
+    {
+        <p class="form__error" role="alert">@_error</p>
+    }
+    @if (_preview is null)
+    {
+        <button type="submit" class="button">Проверить</button>
+    }
+</form>
+
+@if (_preview is not null)
+{
+    <div class="card" data-preview>
+        <p class="task__title">@_preview.Title</p>
+        <p class="task__meta">@(Ui.Describe(_preview) is { Length: > 0 } summary ? summary : "Без срока, попадёт во «Входящие»")</p>
+        <button type="button" class="button" data-action="save" @onclick="SaveAsync">Сохранить</button>
+    </div>
+}
+
+@code {
+    private string _input = string.Empty;
+    private TaskDraft? _preview;
+    private string? _error;
+    private bool _listening;
+
+    [Parameter] public EventCallback OnSaved { get; set; }
+
+    private void Preview()
+    {
+        var parsed = Planner.ParseQuickInput(_input);
+        _error = parsed.IsFailure ? parsed.Error.Message : null;
+        _preview = parsed.IsSuccess ? parsed.Value : null;
+    }
+
+    private async Task DictateAsync()
+    {
+        _listening = true;
+        try
+        {
+            // Распознанное только подставляется в поле: пользователь проверяет и сохраняет сам.
+            if (await Speech.ListenAsync("Что нужно сделать?", CancellationToken.None) is { Length: > 0 } text)
+            {
+                _input = text[..Math.Min(text.Length, 500)];
+                _preview = null;
+                _error = null;
+            }
+        }
+        finally
+        {
+            _listening = false;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_preview is not { } draft)
+        {
+            return;
+        }
+
+        // Сбрасываем до await, чтобы повторное нажатие не создало вторую задачу.
+        _preview = null;
+        var created = await Planner.CreateAsync(draft, CancellationToken.None);
+        if (created.IsFailure)
+        {
+            _preview = draft;
+            _error = created.Error.Message;
+            return;
+        }
+
+        _input = string.Empty;
+        await OnSaved.InvokeAsync();
+    }
+}

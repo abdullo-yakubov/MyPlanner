@@ -24,6 +24,9 @@ public sealed class ShellComponentTests : BunitContext
         Services.AddSingleton<ISettingsStore>(_settingsStore);
         Services.AddSingleton<ISecureStorage, FakeSecureStorage>();
         Services.AddSingleton<IPinHasher, FakePinHasher>();
+        Services.AddSingleton<MyPlanner.Application.Records.IDocumentStore, InMemoryDocumentStore>();
+        Services.AddSingleton<MyPlanner.Application.Integration.IJsonApiClient, OfflineApiClient>();
+        Services.AddSingleton<MyPlanner.Application.Integration.IApiResponseCache, EmptyApiCache>();
         Services.AddApplication();
         Services.AddSharedUI();
     }

@@ -1,0 +1,223 @@
+@page "/notes"
+@using MyPlanner.Domain.Goals
+@using MyPlanner.Domain.Notes
+@inherits PlannerPage
+@inject RecordService Records
+@inject TaskService Planner
+@inject TimeProvider Clock
+
+<header class="page-header">
+    <h1>Заметки и дневник</h1>
+</header>
+
+@if (Error is not null)
+{
+    <p class="form__error" role="alert">@Error</p>
+}
+
+@if (_message is not null)
+{
+    <p class="notice" role="status">@_message</p>
+}
+
+<fieldset class="segmented">
+    <legend>Раздел</legend>
+    <button type="button" class="segmented__option" data-tab="notes" aria-pressed="@(_journal ? "false" : "true")"
+            @onclick="() => _journal = false">Заметки</button>
+    <button type="button" class="segmented__option" data-tab="journal" aria-pressed="@(_journal ? "true" : "false")"
+            @onclick="OpenJournalAsync">Дневник</button>
+</fieldset>
+
+@if (_journal)
+{
+    <section class="card">
+        <label class="field">
+            <span>Дата</span>
+            <input type="date" max="@Planner.Today.ToString("O")" @bind="_date" />
+        </label>
+        <JournalForm Date="_date" OnSaved="LoadAsync" />
+    </section>
+
+    <ul class="tasks">
+        @foreach (var entry in _entries)
+        {
+            <li class="card task" @key="entry.Id">
+                <button type="button" class="button button--ghost" @onclick="() => _date = entry.Date">@Ui.Date(entry.Date)</button>
+                <p class="task__meta">Настроение: @(entry.Mood?.ToString() ?? "—") · Энергия: @(entry.Energy?.ToString() ?? "—")</p>
+                @if (!string.IsNullOrWhiteSpace(entry.Summary))
+                {
+                    <p>@entry.Summary</p>
+                }
+            </li>
+        }
+    </ul>
+}
+else
+{
+    <section class="card">
+        <QuickNote OnSaved="LoadAsync" />
+    </section>
+
+    <div class="row">
+        <label class="field">
+            <span>Поиск</span>
+            <input id="note-search" type="search" @bind="_search" @bind:event="oninput" />
+        </label>
+        <label class="field">
+            <span>Категория</span>
+            <select @bind="_category">
+                <option value="">Все</option>
+                @foreach (var category in _notes.Select(n => n.Category).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase))
+                {
+                    <option value="@category">@category</option>
+                }
+            </select>
+        </label>
+    </div>
+    <label class="field field--inline">
+        <input id="note-archived" type="checkbox" @bind="_archived" />
+        <span>Показать архив</span>
+    </label>
+
+    var visible = Note.Filter(_notes, _search, _category, _archived);
+    @if (visible.Count == 0)
+    {
+        <StateView Kind="StateKind.Empty" Title="Заметок нет" Message="Здесь можно быстро записать мысль и позже превратить её в задачу." />
+    }
+
+    <ul class="tasks">
+        @foreach (var note in visible)
+        {
+            <li class="card task" @key="note.Id" data-note>
+                @if (_editing == note.Id)
+                {
+                    <label class="field">
+                        <span>Текст</span>
+                        <textarea rows="4" maxlength="@Note.MaxLength" @bind="_editText"></textarea>
+                    </label>
+                    <button type="button" class="button" @onclick="() => SaveEditAsync(note.Id)">Сохранить</button>
+                }
+                else
+                {
+                    <p class="note-text">@(note.IsPinned ? "📌 " : null)@note.Text</p>
+                    @if (note.Category is not null)
+                    {
+                        <p class="task__meta">@note.Category</p>
+                    }
+                }
+                <div class="task__actions">
+                    <button type="button" class="button button--ghost" data-action="pin"
+                            @onclick="() => UpdateAsync(note.Id, n => n with { IsPinned = !n.IsPinned })">
+                        @(note.IsPinned ? "Открепить" : "Закрепить")
+                    </button>
+                    <button type="button" class="button button--ghost" @onclick="() => StartEdit(note)">Изменить</button>
+                    <button type="button" class="button button--ghost" data-action="to-task" @onclick="() => ToTaskAsync(note)">В задачу</button>
+                    <button type="button" class="button button--ghost" data-action="to-goal" @onclick="() => ToGoalAsync(note)">В цель</button>
+                    <button type="button" class="button button--ghost" data-action="archive-note"
+                            @onclick="() => UpdateAsync(note.Id, n => n with { IsArchived = !n.IsArchived })">
+                        @(note.IsArchived ? "Из архива" : "В архив")
+                    </button>
+                    @if (note.IsArchived)
+                    {
+                        <button type="button" class="button button--ghost" @onclick="() => DeleteAsync(note.Id)">
+                            @(_confirmDelete == note.Id ? "Точно удалить?" : "Удалить")
+                        </button>
+                    }
+                </div>
+            </li>
+        }
+    </ul>
+}
+
+@code {
+    private IReadOnlyList<Note> _notes = [];
+    private IReadOnlyList<JournalEntry> _entries = [];
+    private bool _journal;
+    private bool _archived;
+    private string _search = string.Empty;
+    private string _category = string.Empty;
+    private string? _message;
+    private Guid? _editing;
+    private Guid? _confirmDelete;
+    private string _editText = string.Empty;
+    private DateOnly _date;
+
+    protected override Task OnInitializedAsync()
+    {
+        _date = Planner.Today;
+        return LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _notes = OrEmpty(await Records.ListAsync<Note>(CancellationToken.None));
+        _entries = OrEmpty(await Records.ListAsync<JournalEntry>(CancellationToken.None))
+            .OrderByDescending(e => e.Date)
+            .Take(30)
+            .ToArray();
+    }
+
+    private Task OpenJournalAsync()
+    {
+        _journal = true;
+        return LoadAsync();
+    }
+
+    private void StartEdit(Note note)
+    {
+        _editing = note.Id;
+        _editText = note.Text;
+    }
+
+    private async Task SaveEditAsync(Guid id)
+    {
+        var text = _editText.Trim();
+        if (text.Length == 0)
+        {
+            Error = "Заметка не может быть пустой.";
+            return;
+        }
+
+        await UpdateAsync(id, n => n with { Text = text });
+        _editing = null;
+    }
+
+    private async Task UpdateAsync(Guid id, Func<Note, Note> change)
+    {
+        var now = Clock.GetUtcNow();
+        Report(await Records.ChangeAsync<Note>(id, n => Result.Ok(change(n) with { UpdatedAtUtc = now }), CancellationToken.None));
+        await LoadAsync();
+    }
+
+    private async Task ToTaskAsync(Note note)
+    {
+        _message = null;
+        if (Report(await Planner.CreateAsync(note.ToTaskDraft(), CancellationToken.None)))
+        {
+            _message = "Задача создана и лежит во «Входящих».";
+        }
+    }
+
+    private async Task ToGoalAsync(Note note)
+    {
+        _message = null;
+        var goal = Goal.Create(note.Title, GoalPeriod.Week, Planner.Today, 1, null);
+        if (Report(goal) && Report(await Records.SaveAsync(goal.Value, CancellationToken.None)))
+        {
+            _message = "Цель на эту неделю создана.";
+        }
+    }
+
+    private async Task DeleteAsync(Guid id)
+    {
+        if (_confirmDelete != id)
+        {
+            _confirmDelete = id;
+            return;
+        }
+
+        Report(await Records.DeleteAsync<Note>(id, CancellationToken.None));
+        _confirmDelete = null;
+        await LoadAsync();
+    }
+}

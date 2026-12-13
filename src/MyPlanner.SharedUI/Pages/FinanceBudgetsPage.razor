@@ -1,0 +1,194 @@
+@page "/finance/budgets"
+@using MyPlanner.Domain.Finance
+@inherits FinancePageBase
+
+<header class="page-header">
+    <h1>Бюджеты и цели</h1>
+</header>
+
+<FinanceNav />
+
+@if (Error is not null)
+{
+    <p class="form__error" role="alert">@Error</p>
+}
+
+@if (Book is { } book)
+{
+    <h2>Бюджеты на месяц</h2>
+    <ul class="tasks">
+        @foreach (var status in book.BudgetStatuses(Today))
+        {
+            <li class="card task" @key="status.Budget.Id" data-budget="@status.Level">
+                <p class="task__title">@status.Name</p>
+                <p class="task__meta">Потрачено @Amount(status.Spent) из @Amount(status.Budget.MonthlyLimit) · @status.Percent%</p>
+                <ProgressBar Label="@status.Name" Value="Math.Min(status.Percent, 100)" Max="100" />
+                @if (status.Level == BudgetLevel.Exceeded)
+                {
+                    <p class="form__error" role="status">Лимит исчерпан.</p>
+                }
+                else if (status.Level == BudgetLevel.Warning)
+                {
+                    <p class="notice" role="status">Израсходовано больше 80% лимита.</p>
+                }
+                <button type="button" class="button button--ghost" @onclick="() => ApplyAsync(Records.DeleteAsync<Budget>(status.Budget.Id, CancellationToken.None))">Удалить лимит</button>
+            </li>
+        }
+    </ul>
+
+    <form class="form card" @onsubmit="SaveBudgetAsync" data-form="budget">
+        <label class="field">
+            <span>Категория расходов</span>
+            <select @bind="_categoryId">
+                <option value="">Все расходы</option>
+                @foreach (var category in book.Categories.Where(c => !c.IsArchived && !c.IsIncome))
+                {
+                    <option value="@category.Id">@book.CategoryName(category)</option>
+                }
+            </select>
+        </label>
+        <label class="field">
+            <span>Лимит в месяц, @book.Settings.Currency</span>
+            <input id="budget-limit" type="number" inputmode="decimal" step="0.01" min="0.01" @bind="_limit" />
+        </label>
+        <button type="submit" class="button">Установить лимит</button>
+    </form>
+
+    <h2>Накопления</h2>
+    <ul class="tasks">
+        @foreach (var goal in book.Goals.OrderBy(g => g.Deadline ?? DateOnly.MaxValue))
+        {
+            var saved = book.Saved(goal);
+            var percent = (int)Math.Min(100m, decimal.Floor(saved * 100m / goal.Target));
+            <li class="card task" @key="goal.Id" data-savings-goal>
+                <p class="task__title">@goal.Name</p>
+                <p class="task__meta">
+                    @Amount(saved) из @Amount(goal.Target)
+                    @(goal.Deadline is { } deadline ? $" · до {Ui.Date(deadline)}" : null)
+                    @(goal.AccountId is null ? null : $" · по счёту «{book.AccountName(goal.AccountId)}»")
+                </p>
+                <ProgressBar Label="@goal.Name" Value="percent" Max="100" />
+                @if (saved >= goal.Target)
+                {
+                    <p class="notice">Сумма собрана 🎉</p>
+                }
+                <div class="task__actions">
+                    @if (goal.AccountId is null)
+                    {
+                        <button type="button" class="button button--ghost" @onclick="() => OpenContribution(goal.Id)">Пополнить или снять</button>
+                    }
+                    @if (_confirmDelete == goal.Id)
+                    {
+                        <button type="button" class="button" @onclick="() => DeleteGoalAsync(goal.Id)">Да, удалить</button>
+                        <button type="button" class="button button--ghost" @onclick="() => _confirmDelete = null">Отмена</button>
+                    }
+                    else
+                    {
+                        <button type="button" class="button button--ghost" @onclick="() => _confirmDelete = goal.Id">Удалить</button>
+                    }
+                </div>
+                @if (_contributeTo == goal.Id)
+                {
+                    <div class="form">
+                        <label class="field">
+                            <span>Сумма</span>
+                            <input type="number" inputmode="decimal" step="0.01" min="0.01" @bind="_contribution" />
+                        </label>
+                        <div class="row">
+                            <button type="button" class="button" @onclick="() => ContributeAsync(goal.Id, 1)">Пополнить</button>
+                            <button type="button" class="button button--ghost" @onclick="() => ContributeAsync(goal.Id, -1)">Снять</button>
+                        </div>
+                    </div>
+                }
+            </li>
+        }
+    </ul>
+
+    <form class="form card" @onsubmit="CreateGoalAsync" data-form="savings-goal">
+        <label class="field">
+            <span>Новая цель накопления</span>
+            <input maxlength="@Money.MaxNameLength" @bind="_goalName" />
+        </label>
+        <div class="row">
+            <label class="field">
+                <span>Нужная сумма</span>
+                <input type="number" inputmode="decimal" step="0.01" min="0.01" @bind="_goalTarget" />
+            </label>
+            <label class="field">
+                <span>Срок (необязательно)</span>
+                <input type="date" @bind="_goalDeadline" />
+            </label>
+        </div>
+        <label class="field">
+            <span>Как считать накопленное</span>
+            <select @bind="_goalAccount">
+                <option value="">Отмечать вручную</option>
+                @foreach (var account in book.Accounts.Where(a => !a.IsArchived))
+                {
+                    <option value="@account.Id">По остатку счёта «@account.Name»</option>
+                }
+            </select>
+        </label>
+        <button type="submit" class="button">Добавить цель</button>
+    </form>
+}
+
+@code {
+    private Guid? _categoryId;
+    private decimal? _limit;
+
+    private string _goalName = string.Empty;
+    private decimal? _goalTarget;
+    private DateOnly? _goalDeadline;
+    private Guid? _goalAccount;
+
+    private Guid? _contributeTo;
+    private Guid _contributionId;
+    private decimal? _contribution;
+    private Guid? _confirmDelete;
+
+    private async Task SaveBudgetAsync()
+    {
+        var budget = Budget.Create(_categoryId, _limit ?? 0);
+        if (Report(budget) && await ApplyAsync(Records.SaveAsync(budget.Value, CancellationToken.None)))
+        {
+            _limit = null;
+        }
+    }
+
+    private async Task CreateGoalAsync()
+    {
+        var goal = SavingsGoal.Create(_goalName, _goalTarget ?? 0, _goalAccount, _goalDeadline);
+        if (Report(goal) && await ApplyAsync(Records.SaveAsync(goal.Value, CancellationToken.None)))
+        {
+            _goalName = string.Empty;
+            _goalTarget = null;
+            _goalDeadline = null;
+            _goalAccount = null;
+        }
+    }
+
+    private void OpenContribution(Guid goalId)
+    {
+        _contributeTo = goalId;
+        _contributionId = Guid.NewGuid();
+        _contribution = null;
+    }
+
+    private async Task ContributeAsync(Guid goalId, int sign)
+    {
+        var amount = (_contribution ?? 0) * sign;
+        var id = _contributionId;
+        var today = Today;
+        if (await ApplyAsync(Records.ChangeAsync<SavingsGoal>(goalId, g => g.Contribute(id, amount, today), CancellationToken.None)))
+        {
+            _contributeTo = null;
+        }
+    }
+
+    private async Task DeleteGoalAsync(Guid id)
+    {
+        _confirmDelete = null;
+        await ApplyAsync(Records.DeleteAsync<SavingsGoal>(id, CancellationToken.None));
+    }
+}

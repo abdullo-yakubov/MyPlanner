@@ -1,0 +1,58 @@
+@page "/matrix"
+@inherits PlannerPage
+@inject TaskService Planner
+
+<header class="page-header">
+    <h1>Матрица Эйзенхауэра</h1>
+</header>
+
+@if (Error is not null)
+{
+    <p class="form__error" role="alert">@Error</p>
+}
+
+<p class="task__meta">Важная — отмечена или с высоким приоритетом. Срочная — срок сегодня, завтра или уже прошёл.</p>
+
+<div class="matrix">
+    @foreach (var (quadrant, title, hint) in Quadrants)
+    {
+        var items = _tasks.Where(t => TaskViews.Quadrant(t, Planner.Today) == quadrant).ToArray();
+        <section class="card" data-quadrant="@quadrant">
+            <h2 class="card__title">@title</h2>
+            <p class="task__meta">@hint</p>
+            <ul class="plain-list">
+                @foreach (var task in items)
+                {
+                    <li class="row row--between" @key="task.Id">
+                        <span>@task.Details.Title</span>
+                        <button type="button" class="button button--ghost" aria-label="Выполнить @task.Details.Title"
+                                @onclick="() => CompleteAsync(task.Id)">✓</button>
+                    </li>
+                }
+            </ul>
+        </section>
+    }
+</div>
+
+@code {
+    private static readonly (EisenhowerQuadrant Quadrant, string Title, string Hint)[] Quadrants =
+    [
+        (EisenhowerQuadrant.DoFirst, "Сделать сейчас", "Важно и срочно"),
+        (EisenhowerQuadrant.Schedule, "Запланировать", "Важно, не срочно"),
+        (EisenhowerQuadrant.Delegate, "Поручить или сократить", "Срочно, не важно"),
+        (EisenhowerQuadrant.Eliminate, "Можно отложить", "Не срочно и не важно"),
+    ];
+
+    private IReadOnlyList<PlanTask> _tasks = [];
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync() =>
+        _tasks = OrEmpty(await Planner.QueryAsync(new TaskQuery(TaskView.AllActive), CancellationToken.None));
+
+    private async Task CompleteAsync(Guid id)
+    {
+        Report(await Planner.CompleteAsync(id, CancellationToken.None));
+        await LoadAsync();
+    }
+}

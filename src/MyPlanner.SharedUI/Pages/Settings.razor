@@ -2,6 +2,9 @@
 @inject SettingsService SettingsService
 @inject PinService Pins
 @inject AppearanceState Appearance
+@inject RecordService Records
+@inject MyPlanner.Application.Device.IBiometricAuthenticator Biometrics
+@using MyPlanner.Domain.Personal
 
 <header class="page-header">
     <h1>Настройки</h1>
@@ -67,8 +70,23 @@
     </form>
 </Card>
 
-<Card Title="Биометрия" Badge="Запланировано">
-    <p>Вход по отпечатку пальца пока не реализован. Приложение защищается только PIN-кодом.</p>
+<Card Title="Биометрия">
+    @if (_biometricsAvailable)
+    {
+        <label class="field field--inline">
+            <span>Разблокировать отпечатком или лицом</span>
+            <input type="checkbox" id="biometric-toggle" checked="@_biometricUnlock" @onchange="e => SetBiometricAsync(e.Value is true)" />
+        </label>
+        <p class="task__meta">PIN-код остаётся запасным способом входа.</p>
+    }
+    else
+    {
+        <p>Биометрия недоступна: нет датчика, не настроен отпечаток или лицо, либо устройство её не поддерживает.</p>
+    }
+    @if (_biometricError is not null)
+    {
+        <p class="form__error" role="alert">@_biometricError</p>
+    }
 </Card>
 
 @code {
@@ -87,9 +105,45 @@
     private string _newPin = string.Empty;
     private string? _pinMessage;
     private string? _settingsError;
+    private bool _biometricsAvailable;
+    private bool _biometricUnlock;
+    private string? _biometricError;
+
+    private async Task LoadBiometricsAsync()
+    {
+        _biometricsAvailable = await Biometrics.IsAvailableAsync(CancellationToken.None);
+        var stored = await Records.ListAsync<DevicePreferences>(CancellationToken.None);
+        _biometricUnlock = stored.IsSuccess && stored.Value.Any(p => p.BiometricUnlock);
+    }
+
+    private async Task SetBiometricAsync(bool enabled)
+    {
+        _biometricError = null;
+        // Включение подтверждается самой биометрией, чтобы случайный не владелец не мог его включить.
+        if (enabled && !await Biometrics.AuthenticateAsync("Включить вход по биометрии", CancellationToken.None))
+        {
+            _biometricError = "Подтвердите личность, чтобы включить биометрию.";
+            return;
+        }
+
+        var result = await Records.ChangeAsync<DevicePreferences>(
+            DevicePreferences.SingleId,
+            p => Result.Ok(p with { BiometricUnlock = enabled }),
+            CancellationToken.None,
+            () => new DevicePreferences());
+        if (result.IsSuccess)
+        {
+            _biometricUnlock = enabled;
+        }
+        else
+        {
+            _biometricError = result.Error.Message;
+        }
+    }
 
     protected override async Task OnInitializedAsync()
     {
+        await LoadBiometricsAsync();
         try
         {
             _hasPin = await Pins.HasPinAsync(CancellationToken.None);

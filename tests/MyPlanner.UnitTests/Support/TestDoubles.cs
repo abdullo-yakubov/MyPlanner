@@ -28,7 +28,8 @@ internal sealed class FakeJsonApiClient(Func<Uri, CancellationToken, Task<Result
 /// <summary>Кэш ответов в памяти с той же семантикой, что и SQLite-реализация.</summary>
 internal sealed class InMemoryApiResponseCache : IApiResponseCache
 {
-    private readonly Dictionary<string, CachedResponse> _items = new(StringComparer.Ordinal);
+    // Параллельные вызовы CachedApiFetcher сохраняют ответ одновременно.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, CachedResponse> _items = new(StringComparer.Ordinal);
 
     public Task<Result<CachedResponse?>> GetAsync(string key, CancellationToken cancellationToken)
     {

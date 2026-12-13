@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+  <shortcut android:shortcutId="tasks" android:enabled="true" android:shortcutShortLabel="@string/shortcut_tasks" android:shortcutLongLabel="@string/shortcut_tasks_long">
+    <intent android:action="android.intent.action.VIEW" android:targetPackage="com.myplanner.app" android:targetClass="com.myplanner.app.MainActivity" android:data="myplanner://tasks" />
+  </shortcut>
+  <shortcut android:shortcutId="prayer" android:enabled="true" android:shortcutShortLabel="@string/shortcut_prayer" android:shortcutLongLabel="@string/shortcut_prayer_long">
+    <intent android:action="android.intent.action.VIEW" android:targetPackage="com.myplanner.app" android:targetClass="com.myplanner.app.MainActivity" android:data="myplanner://prayer" />
+  </shortcut>
+  <shortcut android:shortcutId="calendar" android:enabled="true" android:shortcutShortLabel="@string/shortcut_calendar" android:shortcutLongLabel="@string/shortcut_calendar_long">
+    <intent android:action="android.intent.action.VIEW" android:targetPackage="com.myplanner.app" android:targetClass="com.myplanner.app.MainActivity" android:data="myplanner://calendar" />
+  </shortcut>
+  <shortcut android:shortcutId="notes" android:enabled="true" android:shortcutShortLabel="@string/shortcut_notes" android:shortcutLongLabel="@string/shortcut_notes_long">
+    <intent android:action="android.intent.action.VIEW" android:targetPackage="com.myplanner.app" android:targetClass="com.myplanner.app.MainActivity" android:data="myplanner://notes" />
+  </shortcut>
+</shortcuts>

@@ -1,7 +1,458 @@
 @page "/prayer"
+@using System.Globalization
+@using MyPlanner.Application.Integration
+@using MyPlanner.Application.Notifications
+@using MyPlanner.Domain.Location
+@using MyPlanner.Domain.Prayer
+@using MyPlanner.Domain.Worship
+@inherits PlannerPage
+@implements IDisposable
+@inject ConnectedService Connected
+@inject RecordService Records
+@inject ReminderService Reminders
+@inject TimeProvider Clock
 
 <header class="page-header">
     <h1>Намаз</h1>
 </header>
 
-<StateView Kind="StateKind.Empty" Title="Раздел запланирован на V0.3.0" Message="Экран времени намаза ещё не реализован." />
+<nav class="chips" aria-label="Связанные разделы">
+    <a class="chip" href="ramadan">Рамадан</a>
+    <a class="chip" href="dhikr">Зикр</a>
+    <a class="chip" href="notifications">Напоминания</a>
+</nav>
+
+@if (Error is not null)
+{
+    <p class="form__error" role="alert">@Error</p>
+}
+
+@if (_next is not null)
+{
+    <Card Title="Следующий намаз">
+        <p class="weather__now" data-next>@PrayerNames.DisplayName(_next.Name) — @Ui.Time(_next.At.DateTime)</p>
+        <p role="timer">Осталось @Ui.Duration(MinutesUntil(_next.At))</p>
+    </Card>
+}
+
+@if (_month is null)
+{
+    @if (_busy)
+    {
+        <StateView Kind="StateKind.Empty" Title="Загружаем расписание" />
+    }
+    else
+    {
+        <StateView Kind="StateKind.Empty" Title="Расписания пока нет"
+                   Message="Нужно подключение к интернету, чтобы получить его впервые." OnRetry="() => LoadAsync(true)" />
+    }
+}
+else
+{
+    var selected = _month.Value.FirstOrDefault(d => d.Calculated.Date == _selected);
+
+    <Card Title="@(_selected == Today ? "Сегодня" : Ui.DayName(_selected))">
+        @if (selected is null)
+        {
+            <p>Для этой даты расписание не загружено.</p>
+        }
+        else
+        {
+            <ul class="rows">
+                @foreach (var prayer in selected.Timeline)
+                {
+                    <li class="row" @key="prayer.Name" data-prayer>
+                        <span>@PrayerNames.DisplayName(prayer.Name)</span>
+                        <strong>@Ui.Time(prayer.At.DateTime)</strong>
+                        <span class="task__meta">@Origin(prayer)</span>
+                        @if (PrayerNames.Obligatory.Contains(prayer.Name) && _selected <= Today)
+                        {
+                            var done = _log.Completed.Contains(prayer.Name);
+                            <button type="button" class="chip" aria-pressed="@(done ? "true" : "false")"
+                                    @onclick="() => ToggleDoneAsync(prayer.Name)">
+                                @(done ? "Прочитан" : "Отметить")
+                            </button>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+
+        <Freshness Source="@($"AlAdhan · {MethodName} · {_cityName}")" FetchedAt="_month.FetchedAt" IsStale="_month.IsStale"
+                   StaleReason="@_month.StaleReason?.Message" Busy="_busy" OnRefresh="() => LoadAsync(true)" />
+        <p class="task__meta">
+            Это расчётное время. Оно может отличаться от расписания местной мечети — сверьтесь с ним и при необходимости
+            задайте поправки или время вручную.
+        </p>
+    </Card>
+
+    <form class="form card" @onsubmit="SaveManualAsync">
+        <h2 class="card__title">Ручное время на @Ui.Date(_selected)</h2>
+        <p class="task__meta">Пустое поле — расчётное время. Обновление расписания ручные значения не меняет.</p>
+        @foreach (var name in PrayerNames.DayOrder)
+        {
+            <label class="field field--inline">
+                <span>@PrayerNames.DisplayName(name)</span>
+                <input type="time" id="@($"manual-{name}")" value="@_manual.GetValueOrDefault(name)"
+                       @onchange="e => _manual[name] = e.Value as string ?? string.Empty" />
+            </label>
+        }
+        <button type="submit" class="button">Сохранить время</button>
+    </form>
+
+    <section class="card">
+        <header class="card__header">
+            <button type="button" class="button button--ghost" aria-label="Предыдущий месяц" @onclick="() => ShiftMonthAsync(-1)">←</button>
+            <h2 class="card__title">@_shownMonth.ToString("LLLL yyyy", Ui.Russian)</h2>
+            <button type="button" class="button button--ghost" aria-label="Следующий месяц" @onclick="() => ShiftMonthAsync(1)">→</button>
+        </header>
+        <div class="table-scroll">
+            <table class="schedule">
+                <thead>
+                    <tr>
+                        <th scope="col">День</th>
+                        @foreach (var name in PrayerNames.DayOrder)
+                        {
+                            <th scope="col">@ShortName(name)</th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var day in _month.Value)
+                    {
+                        var date = day.Calculated.Date;
+                        <tr @key="date" aria-current="@(date == Today ? "date" : null)">
+                            <th scope="row">
+                                <button type="button" class="chip" aria-pressed="@(date == _selected ? "true" : "false")"
+                                        @onclick="() => SelectAsync(date)">@date.Day</button>
+                            </th>
+                            @foreach (var prayer in day.Timeline)
+                            {
+                                <td>@Ui.Time(prayer.At.DateTime)@(prayer.IsManual ? "*" : null)</td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <p class="task__meta">* — введено вручную.</p>
+    </section>
+}
+
+<form class="form card" @onsubmit="SaveSettingsAsync">
+    <h2 class="card__title">Параметры расчёта</h2>
+    <label class="field">
+        <span>Город</span>
+        <select id="prayer-city" @bind="_cityCode">
+            @foreach (var city in CityCatalog.All)
+            {
+                <option value="@city.Code">@city.Name</option>
+            }
+        </select>
+    </label>
+    <label class="field">
+        <span>Метод расчёта</span>
+        <select id="prayer-method" @bind="_methodId">
+            @foreach (var method in CalculationMethods.All)
+            {
+                <option value="@method.Id">@method.Name</option>
+            }
+        </select>
+    </label>
+    <label class="field">
+        <span>Метод Асра</span>
+        <select id="prayer-asr" @bind="_asr">
+            <option value="@AsrSchool.Hanafi">Ханафитский</option>
+            <option value="@AsrSchool.Standard">Стандартный (шафиитский и др.)</option>
+        </select>
+    </label>
+    <fieldset>
+        <legend>Поправки в минутах (от −@PrayerSettings.MaxOffsetMinutes до +@PrayerSettings.MaxOffsetMinutes)</legend>
+        @foreach (var name in PrayerNames.DayOrder)
+        {
+            <label class="field field--inline">
+                <span>@PrayerNames.DisplayName(name)</span>
+                <input type="number" id="@($"offset-{name}")" min="@(-PrayerSettings.MaxOffsetMinutes)" max="@PrayerSettings.MaxOffsetMinutes"
+                       value="@_offsets.GetValueOrDefault(name)"
+                       @onchange="e => SetOffset(name, e.Value as string)" />
+            </label>
+        }
+    </fieldset>
+    <button type="submit" class="button">Сохранить параметры</button>
+</form>
+
+<form class="form card" @onsubmit="SaveMosqueAsync">
+    <h2 class="card__title">Сравнение с расписанием мечети</h2>
+    @foreach (var name in PrayerNames.Obligatory)
+    {
+        <label class="field field--inline">
+            <span>@PrayerNames.DisplayName(name)</span>
+            <input type="time" id="@($"mosque-{name}")" value="@_mosque.GetValueOrDefault(name)"
+                   @onchange="e => _mosque[name] = e.Value as string ?? string.Empty" />
+        </label>
+    }
+    <button type="submit" class="button">Сравнить и сохранить</button>
+
+    @if (Differences.Count > 0)
+    {
+        <ul class="rows">
+            @foreach (var difference in Differences)
+            {
+                <li class="row" data-difference>
+                    <span>@PrayerNames.DisplayName(difference.Name)</span>
+                    <span class="task__meta">расчёт @Ui.Time(difference.Calculated) · мечеть @Ui.Time(difference.Mosque)</span>
+                    <strong>@Signed(difference.Minutes)</strong>
+                </li>
+            }
+        </ul>
+    }
+</form>
+
+@code {
+    private readonly Dictionary<PrayerName, string> _manual = [];
+    private readonly Dictionary<PrayerName, string> _mosque = [];
+    private readonly Dictionary<PrayerName, int> _offsets = [];
+
+    private ConnectedPreferences _preferences = new();
+    private FetchOutcome<IReadOnlyList<PrayerDaySchedule>>? _month;
+    private IReadOnlyList<ScheduledPrayer> _upcoming = [];
+    private ScheduledPrayer? _next;
+    private PrayerLog _log = PrayerLog.Empty(default);
+    private DateOnly _selected;
+    private DateOnly _shownMonth;
+    private string _cityCode = CityCatalog.DefaultCode;
+    private string _cityName = CityCatalog.Dushanbe.Name;
+    private int _methodId = CalculationMethods.Default.Id;
+    private AsrSchool _asr = AsrSchool.Hanafi;
+    private ITimer? _timer;
+    private bool _busy;
+
+    private DateOnly Today => DateOnly.FromDateTime(Ui.LocalNow(Clock));
+
+    private string MethodName => CalculationMethods.Find(_preferences.MethodId)?.Name ?? CalculationMethods.Default.Name;
+
+    private IReadOnlyList<MosqueDifference> Differences =>
+        _month?.Value.FirstOrDefault(d => d.Calculated.Date == _selected) is { } day
+            ? MosqueComparison.Compare(
+                day.Timeline.ToDictionary(p => p.Name, p => TimeOnly.FromDateTime(p.At.DateTime)),
+                _preferences.MosqueTimes)
+            : [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        _selected = Today;
+        _shownMonth = new DateOnly(_selected.Year, _selected.Month, 1);
+        await LoadPreferencesAsync();
+        await LoadDayAsync();
+        await LoadAsync(false);
+
+        // Обратный отсчёт: раз в 15 секунд достаточно для точности до минуты.
+        _timer = Clock.CreateTimer(_ => _ = InvokeAsync(Tick), null, TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(15));
+    }
+
+    public void Dispose() => _timer?.Dispose();
+
+    private void Tick()
+    {
+        _next = PrayerTimeline.FindNext(Clock.GetUtcNow(), _upcoming);
+        StateHasChanged();
+    }
+
+    private async Task LoadPreferencesAsync()
+    {
+        var result = await Connected.GetPreferencesAsync(CancellationToken.None);
+        if (!Report(result))
+        {
+            return;
+        }
+
+        _preferences = result.Value;
+        _cityCode = _preferences.CityCode;
+        _cityName = _preferences.City.Name;
+        _methodId = _preferences.MethodId;
+        _asr = _preferences.AsrSchool;
+        foreach (var name in PrayerNames.DayOrder)
+        {
+            _offsets[name] = _preferences.Offsets.GetValueOrDefault(name);
+            _mosque[name] = Format(_preferences.MosqueTimes, name);
+        }
+    }
+
+    /// <summary>Отметки и ручные времена выбранного дня.</summary>
+    private async Task LoadDayAsync()
+    {
+        var logs = OrEmpty(await Records.ListAsync<PrayerLog>(CancellationToken.None));
+        _log = logs.FirstOrDefault(l => l.Date == _selected) ?? PrayerLog.Empty(_selected);
+
+        var overrides = OrEmpty(await Records.ListAsync<PrayerOverride>(CancellationToken.None));
+        var manual = overrides.FirstOrDefault(o => o.Date == _selected) ?? PrayerOverride.Empty(_selected);
+        foreach (var name in PrayerNames.DayOrder)
+        {
+            _manual[name] = Format(manual.Times, name);
+        }
+    }
+
+    private async Task LoadAsync(bool force)
+    {
+        _busy = true;
+        var month = await Connected.GetPrayerMonthAsync(_shownMonth.Year, _shownMonth.Month, force, CancellationToken.None);
+        // Два дня нужны, чтобы после Иши найти завтрашний Фаджр, в том числе в конце месяца.
+        var upcoming = await Connected.GetPrayerDaysAsync(Today, 2, false, CancellationToken.None);
+        _busy = false;
+
+        if (upcoming.IsSuccess)
+        {
+            _upcoming = upcoming.Value.Value.SelectMany(d => d.Timeline).ToArray();
+            _next = PrayerTimeline.FindNext(Clock.GetUtcNow(), _upcoming);
+        }
+
+        if (month.IsSuccess)
+        {
+            _month = month.Value;
+            Error = null;
+        }
+        else
+        {
+            _month = null;
+            Error = month.Error.Message;
+        }
+    }
+
+    private async Task SelectAsync(DateOnly date)
+    {
+        _selected = date;
+        await LoadDayAsync();
+    }
+
+    private async Task ShiftMonthAsync(int delta)
+    {
+        _shownMonth = _shownMonth.AddMonths(delta);
+        var today = Today;
+        _selected = _shownMonth.Year == today.Year && _shownMonth.Month == today.Month ? today : _shownMonth;
+        await LoadDayAsync();
+        await LoadAsync(false);
+    }
+
+    private async Task ToggleDoneAsync(PrayerName name)
+    {
+        var date = _selected;
+        var saved = await Records.ChangeAsync<PrayerLog>(
+            PrayerLog.Empty(date).Id,
+            log => Result.Ok(log.Toggle(name)),
+            CancellationToken.None,
+            () => PrayerLog.Empty(date));
+        if (Report(saved))
+        {
+            await LoadDayAsync();
+        }
+    }
+
+    private async Task SaveManualAsync()
+    {
+        var times = Parse(_manual);
+        var record = PrayerOverride.Empty(_selected);
+        foreach (var (name, time) in times)
+        {
+            record = record.With(name, time);
+        }
+
+        var saved = times.Count == 0
+            ? await DeleteOverrideAsync(record.Id)
+            : await Records.SaveAsync(record, CancellationToken.None);
+        if (Report(saved))
+        {
+            await ApplyAsync();
+        }
+    }
+
+    private async Task<Result> DeleteOverrideAsync(Guid id)
+    {
+        var existing = await Records.ListAsync<PrayerOverride>(CancellationToken.None);
+        if (existing.IsFailure)
+        {
+            return Result.Fail(existing.Error);
+        }
+
+        return existing.Value.Any(o => o.Id == id)
+            ? await Records.DeleteAsync<PrayerOverride>(id, CancellationToken.None)
+            : Result.Ok();
+    }
+
+    private void SetOffset(PrayerName name, string? value) =>
+        _offsets[name] = int.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var minutes) ? minutes : 0;
+
+    private async Task SaveSettingsAsync()
+    {
+        var validated = PrayerSettings.Create(_methodId, _asr, _offsets);
+        if (!Report(validated))
+        {
+            return;
+        }
+
+        var city = CityCatalog.FindOrDefault(_cityCode).Code;
+        var offsets = new Dictionary<PrayerName, int>(_offsets);
+        var methodId = _methodId;
+        var asr = _asr;
+        var saved = await Connected.ChangePreferencesAsync(
+            p => p with { CityCode = city, MethodId = methodId, AsrSchool = asr, Offsets = offsets },
+            CancellationToken.None);
+        if (Report(saved))
+        {
+            await LoadPreferencesAsync();
+            await ApplyAsync();
+        }
+    }
+
+    private async Task SaveMosqueAsync()
+    {
+        var times = Parse(_mosque);
+        if (Report(await Connected.ChangePreferencesAsync(p => p with { MosqueTimes = times }, CancellationToken.None)))
+        {
+            await LoadPreferencesAsync();
+        }
+    }
+
+    /// <summary>Перечитывает расписание и переносит напоминания на новое время.</summary>
+    private async Task ApplyAsync()
+    {
+        await LoadDayAsync();
+        await LoadAsync(false);
+        await Reminders.RescheduleAsync(CancellationToken.None);
+    }
+
+    private int MinutesUntil(DateTimeOffset at) => Math.Max(0, (int)Math.Ceiling((at - Clock.GetUtcNow()).TotalMinutes));
+
+    private static Dictionary<PrayerName, TimeOnly> Parse(Dictionary<PrayerName, string> input)
+    {
+        var result = new Dictionary<PrayerName, TimeOnly>();
+        foreach (var (name, text) in input)
+        {
+            if (TimeOnly.TryParse(text, CultureInfo.InvariantCulture, out var time))
+            {
+                result[name] = time;
+            }
+        }
+
+        return result;
+    }
+
+    private static string Format(IReadOnlyDictionary<PrayerName, TimeOnly> times, PrayerName name) =>
+        times.TryGetValue(name, out var time) ? Ui.Time(time) : string.Empty;
+
+    private static string Origin(ScheduledPrayer prayer) =>
+        prayer.IsManual ? "вручную" : prayer.OffsetMinutes != 0 ? $"поправка {Signed(prayer.OffsetMinutes)}" : string.Empty;
+
+    private static string Signed(int minutes) => minutes > 0
+        ? FormattableString.Invariant($"+{minutes} мин")
+        : FormattableString.Invariant($"{minutes} мин");
+
+    private static string ShortName(PrayerName name) => name switch
+    {
+        PrayerName.Fajr => "Бомдод",
+        PrayerName.Sunrise => "Восход",
+        PrayerName.Dhuhr => "Пешин",
+        PrayerName.Asr => "Аср",
+        PrayerName.Maghrib => "Шом",
+        _ => "Хуфтан",
+    };
+}

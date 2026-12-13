@@ -1,0 +1,25 @@
+@{
+    var max = Points.Max(p => p.Value) ?? 0;
+}
+<div class="chart-bars" role="img" aria-label="@Label. @ChartData.Describe(Points, Format)">
+    @foreach (var point in Points)
+    {
+        <div class="chart-bars__column" title="@point.Label: @(point.Value is { } v ? Format(v) : "нет данных")">
+            <div class="chart-bars__track">
+                @if (point.Value is { } value && max > 0)
+                {
+                    <div class="chart-bars__fill" style="height: @(ChartData.N(Math.Max(0, value) * 100 / max))%"></div>
+                }
+            </div>
+            <span class="chart-bars__label">@point.Label</span>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+
+    [Parameter, EditorRequired] public IReadOnlyList<ChartPoint> Points { get; set; } = [];
+
+    [Parameter] public Func<double, string> Format { get; set; } = ChartData.N;
+}

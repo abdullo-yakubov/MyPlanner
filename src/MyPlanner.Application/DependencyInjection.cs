@@ -1,5 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using MyPlanner.Application.Integration;
+using MyPlanner.Application.Planning;
 using MyPlanner.Application.Prayer;
 using MyPlanner.Application.Services;
 using MyPlanner.Application.Weather;
@@ -24,6 +26,21 @@ public static class DependencyInjection
         services.AddSingleton<CachedApiFetcher>();
         services.AddSingleton<WeatherService>();
         services.AddSingleton<PrayerService>();
+        services.AddSingleton<ConnectedService>();
+
+        // Напоминания и функции устройства. Платформа заменяет заглушки своими реализациями.
+        services.AddSingleton<Device.AppInbox>();
+        services.TryAddSingleton<Device.IDeviceFeatures, Device.UnsupportedDevice>();
+        services.TryAddSingleton<Device.IBiometricAuthenticator, Device.UnsupportedDevice>();
+        services.TryAddSingleton<Device.IWidgetPublisher, Device.UnsupportedDevice>();
+        services.TryAddSingleton<Device.ISpeechInput, Device.UnsupportedDevice>();
+        services.TryAddSingleton<Notifications.INotificationScheduler, Notifications.UnsupportedNotificationScheduler>();
+        services.AddSingleton<Notifications.ReminderService>();
+
+        services.AddSingleton<TaskService>();
+        services.AddSingleton<FocusService>();
+        services.AddSingleton<Records.RecordService>();
+        services.AddSingleton<Finance.FinanceService>();
         return services;
     }
 }

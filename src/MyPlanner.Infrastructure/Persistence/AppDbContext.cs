@@ -11,8 +11,47 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<ApiCacheRow> ApiCache => Set<ApiCacheRow>();
 
+    public DbSet<PlanTaskRow> PlanTasks => Set<PlanTaskRow>();
+
+    public DbSet<FocusSessionRow> FocusSessions => Set<FocusSessionRow>();
+
+    public DbSet<DocumentRow> Documents => Set<DocumentRow>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<DocumentRow>(entity =>
+        {
+            entity.ToTable("documents");
+            entity.HasKey(x => new { x.Kind, x.Id });
+            entity.Property(x => x.Kind).HasColumnName("kind");
+            entity.Property(x => x.Id).HasColumnName("id");
+            entity.Property(x => x.Document).HasColumnName("document");
+            entity.Property(x => x.UpdatedAtUtc).HasColumnName("updated_at_utc");
+        });
+
+        modelBuilder.Entity<PlanTaskRow>(entity =>
+        {
+            entity.ToTable("planning_tasks");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Id).HasColumnName("id");
+            entity.Property(x => x.Document).HasColumnName("document");
+            entity.Property(x => x.UpdatedAtUtc).HasColumnName("updated_at_utc");
+        });
+
+        modelBuilder.Entity<FocusSessionRow>(entity =>
+        {
+            entity.ToTable("focus_sessions");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Id).HasColumnName("id");
+            entity.Property(x => x.TaskId).HasColumnName("task_id");
+            entity.Property(x => x.PlannedMinutes).HasColumnName("planned_minutes");
+            entity.Property(x => x.StartedAtUtc).HasColumnName("started_at_utc");
+            entity.Property(x => x.PausedAtUtc).HasColumnName("paused_at_utc");
+            entity.Property(x => x.PausedSeconds).HasColumnName("paused_seconds");
+            entity.Property(x => x.EndedAtUtc).HasColumnName("ended_at_utc");
+            entity.Property(x => x.Category).HasColumnName("category");
+        });
+
         modelBuilder.Entity<ApiCacheRow>(entity =>
         {
             entity.ToTable("api_cache");

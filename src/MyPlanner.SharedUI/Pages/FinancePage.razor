@@ -1,0 +1,335 @@
+@page "/finance"
+@using MyPlanner.Domain.Finance
+@inherits FinancePageBase
+
+<header class="page-header">
+    <h1>Финансы</h1>
+</header>
+
+<FinanceNav />
+
+@if (Error is not null)
+{
+    <p class="form__error" role="alert">@Error</p>
+}
+
+@if (Book is { } book)
+{
+    var active = book.Accounts.Where(a => !a.IsArchived).OrderBy(a => a.Name).ToArray();
+    var today = Today;
+
+    <section class="card" data-balance>
+        <h2 class="card__title">Всего на счетах: @Amount(book.TotalBalance())</h2>
+        <p class="task__meta">Я должен: @Amount(book.IOwe()) · Мне должны: @Amount(book.OwedToMe())</p>
+        <button type="button" class="button button--ghost" data-action="toggle-balance" aria-pressed="@(book.Settings.HideBalances ? "true" : "false")" @onclick="ToggleHiddenAsync">
+            @(book.Settings.HideBalances ? "Показать суммы" : "Скрыть суммы")
+        </button>
+    </section>
+
+    @foreach (var item in book.Recurring.Where(r => r.NeedsReminder(today)).OrderBy(r => r.NextDue()))
+    {
+        <p class="notice" role="status">
+            Оплата «@item.Name» — @Ui.Date(item.NextDue())@(item.NextDue() < today ? " (просрочено)" : null).
+            <a href="finance/recurring">Открыть платежи</a>
+        </p>
+    }
+
+    @foreach (var status in book.BudgetStatuses(today).Where(s => s.Level != BudgetLevel.Normal))
+    {
+        <p class="notice" role="status" data-budget-warning>
+            @(status.Level == BudgetLevel.Exceeded ? "Лимит исчерпан" : "Израсходовано больше 80% лимита"):
+            @status.Name — @status.Percent%.
+        </p>
+    }
+
+    @if (active.Length == 0)
+    {
+        <StateView Kind="StateKind.Empty" Title="Счетов пока нет" Message="Добавьте счёт, например «Наличные», чтобы записывать операции." />
+    }
+    else
+    {
+        <form class="form card" @onsubmit="SaveTransactionAsync" data-form="transaction">
+            <label class="field">
+                <span>Операция</span>
+                <select id="tx-kind" @bind="_kind" @bind:after="() => _categoryId = null">
+                    <option value="@TransactionKind.Expense">Расход</option>
+                    <option value="@TransactionKind.Income">Доход</option>
+                    <option value="@TransactionKind.Transfer">Перевод между счетами</option>
+                </select>
+            </label>
+            <div class="row">
+                <label class="field">
+                    <span>Сумма, @book.Settings.Currency</span>
+                    <input id="tx-amount" type="number" inputmode="decimal" step="0.01" min="0.01" @bind="_amount" />
+                </label>
+                <label class="field">
+                    <span>Дата</span>
+                    <input type="date" @bind="_date" />
+                </label>
+            </div>
+            <label class="field">
+                <span>@(_kind == TransactionKind.Transfer ? "Со счёта" : "Счёт")</span>
+                <select id="tx-account" @bind="_accountId">
+                    <option value="@Guid.Empty">Выберите счёт</option>
+                    @foreach (var account in active)
+                    {
+                        <option value="@account.Id">@account.Name</option>
+                    }
+                </select>
+            </label>
+            @if (_kind == TransactionKind.Transfer)
+            {
+                <label class="field">
+                    <span>На счёт</span>
+                    <select id="tx-to-account" @bind="_toAccountId">
+                        <option value="">Выберите счёт</option>
+                        @foreach (var account in active.Where(a => a.Id != _accountId))
+                        {
+                            <option value="@account.Id">@account.Name</option>
+                        }
+                    </select>
+                </label>
+            }
+            else
+            {
+                <label class="field">
+                    <span>Категория</span>
+                    <select id="tx-category" @bind="_categoryId">
+                        <option value="">Без категории</option>
+                        @foreach (var category in book.Categories.Where(c => !c.IsArchived && c.IsIncome == (_kind == TransactionKind.Income)))
+                        {
+                            <option value="@category.Id">@book.CategoryName(category)</option>
+                        }
+                    </select>
+                </label>
+            }
+            <label class="field">
+                <span>Комментарий</span>
+                <input maxlength="@Money.MaxNoteLength" @bind="_note" />
+            </label>
+            <button type="submit" class="button">Записать</button>
+        </form>
+    }
+
+    <h2>Счета</h2>
+    <ul class="tasks">
+        @foreach (var account in book.Accounts.OrderBy(a => a.IsArchived).ThenBy(a => a.Name))
+        {
+            <li class="card task" @key="account.Id" data-account>
+                <p class="task__title">@account.Name: @Amount(book.Balance(account.Id))</p>
+                <p class="task__meta">@FinanceUi.AccountType(account.Type)@(account.IsArchived ? " · скрыт" : null)</p>
+                <div class="task__actions">
+                    @if (account.IsArchived)
+                    {
+                        <button type="button" class="button button--ghost" @onclick="() => RestoreAccountAsync(account.Id)">Вернуть</button>
+                    }
+                    else
+                    {
+                        <button type="button" class="button button--ghost" @onclick="() => RemoveAccountAsync(account.Id)">
+                            @(book.IsAccountUsed(account.Id) ? "Скрыть" : "Удалить")
+                        </button>
+                    }
+                </div>
+            </li>
+        }
+    </ul>
+
+    <form class="form card" @onsubmit="CreateAccountAsync" data-form="account">
+        <label class="field">
+            <span>Новый счёт</span>
+            <input id="account-name" maxlength="@Money.MaxNameLength" @bind="_accountName" />
+        </label>
+        <div class="row">
+            <label class="field">
+                <span>Тип</span>
+                <select @bind="_accountType">
+                    <option value="@AccountType.Cash">Наличные</option>
+                    <option value="@AccountType.Bank">Банковский</option>
+                    <option value="@AccountType.Savings">Накопительный</option>
+                </select>
+            </label>
+            <label class="field">
+                <span>Начальный остаток</span>
+                <input id="account-opening" type="number" inputmode="decimal" step="0.01" @bind="_opening" />
+            </label>
+        </div>
+        <button type="submit" class="button">Добавить счёт</button>
+    </form>
+
+    <details class="card">
+        <summary>Категории и подкатегории</summary>
+        <form class="form" @onsubmit="CreateCategoryAsync">
+            <label class="field">
+                <span>Название</span>
+                <input maxlength="@Money.MaxNameLength" @bind="_categoryName" />
+            </label>
+            <label class="field">
+                <span>Внутри категории</span>
+                <select @bind="_parentId">
+                    <option value="">Самостоятельная</option>
+                    @foreach (var category in book.Categories.Where(c => !c.IsArchived && c.ParentId is null))
+                    {
+                        <option value="@category.Id">@category.Name (@(category.IsIncome ? "доход" : "расход"))</option>
+                    }
+                </select>
+            </label>
+            @if (_parentId is null)
+            {
+                <label class="field field--inline">
+                    <input type="checkbox" @bind="_categoryIsIncome" />
+                    <span>Это категория дохода</span>
+                </label>
+            }
+            <button type="submit" class="button">Добавить категорию</button>
+        </form>
+        <ul class="tasks">
+            @foreach (var category in book.Categories)
+            {
+                <li class="task" @key="category.Id">
+                    <span>@book.CategoryName(category)@(category.IsArchived ? " (скрыта)" : null)</span>
+                    <button type="button" class="button button--ghost" @onclick="() => SetCategoryHiddenAsync(category, !category.IsArchived)">
+                        @(category.IsArchived ? "Вернуть" : "Скрыть")
+                    </button>
+                </li>
+            }
+        </ul>
+    </details>
+
+    <h2>История</h2>
+    @if (book.Entries.Count == 0)
+    {
+        <StateView Kind="StateKind.Empty" Title="Операций пока нет" />
+    }
+    <ul class="tasks">
+        @{ var transactionIds = book.Transactions.Select(t => t.Id).ToHashSet(); }
+        @foreach (var entry in book.Entries.Take(_shown))
+        {
+            <li class="card task" data-entry>
+                <p class="task__title">@(book.Settings.HideBalances ? FinanceUi.Hidden : FinanceUi.Sign(entry.Kind) + Amount(entry.Amount)) · @entry.Title</p>
+                <p class="task__meta">
+                    @Ui.Date(entry.Date) · @FinanceCsv.Name(entry.Kind) · @book.AccountName(entry.AccountId)
+                    @(entry.ToAccountId is null ? null : $" → {book.AccountName(entry.ToAccountId)}")
+                </p>
+                @if (transactionIds.Contains(entry.SourceId))
+                {
+                    <div class="task__actions">
+                        @if (_confirmDelete == entry.SourceId)
+                        {
+                            <button type="button" class="button" @onclick="() => DeleteTransactionAsync(entry.SourceId)">Да, удалить</button>
+                            <button type="button" class="button button--ghost" @onclick="() => _confirmDelete = null">Отмена</button>
+                        }
+                        else
+                        {
+                            <button type="button" class="button button--ghost" @onclick="() => _confirmDelete = entry.SourceId">Удалить</button>
+                        }
+                    </div>
+                }
+            </li>
+        }
+    </ul>
+    @if (book.Entries.Count > _shown)
+    {
+        <button type="button" class="button button--ghost" @onclick="() => _shown += PageSize">Показать ещё</button>
+    }
+}
+
+@code {
+    private const int PageSize = 30;
+
+    private Guid _draftId = Guid.NewGuid();
+    private TransactionKind _kind = TransactionKind.Expense;
+    private decimal? _amount;
+    private DateOnly _date;
+    private Guid _accountId;
+    private Guid? _toAccountId;
+    private Guid? _categoryId;
+    private string? _note;
+
+    private string _accountName = string.Empty;
+    private AccountType _accountType = AccountType.Cash;
+    private decimal _opening;
+
+    private string _categoryName = string.Empty;
+    private Guid? _parentId;
+    private bool _categoryIsIncome;
+
+    private Guid? _confirmDelete;
+    private int _shown = PageSize;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _date = Today;
+        await ReloadAsync();
+        SelectDefaultAccount();
+    }
+
+    private void SelectDefaultAccount()
+    {
+        var active = Book?.Accounts.Where(a => !a.IsArchived).ToArray() ?? [];
+        if (!active.Any(a => a.Id == _accountId))
+        {
+            _accountId = active.Length > 0 ? active[0].Id : Guid.Empty;
+        }
+    }
+
+    private async Task SaveTransactionAsync()
+    {
+        var transaction = Transaction.Create(_draftId, _kind, _amount ?? 0, _date, _accountId, _toAccountId, _categoryId, _note);
+        if (Report(transaction) && await ApplyAsync(Records.SaveAsync(transaction.Value, CancellationToken.None)))
+        {
+            // Новый идентификатор только после успеха: повторная отправка той же формы не создаст дубль.
+            _draftId = Guid.NewGuid();
+            _amount = null;
+            _note = null;
+        }
+    }
+
+    private async Task DeleteTransactionAsync(Guid id)
+    {
+        _confirmDelete = null;
+        await ApplyAsync(Records.DeleteAsync<Transaction>(id, CancellationToken.None));
+    }
+
+    private async Task CreateAccountAsync()
+    {
+        var account = Account.Create(_accountName, _accountType, _opening);
+        if (Report(account) && await ApplyAsync(Records.SaveAsync(account.Value, CancellationToken.None)))
+        {
+            _accountName = string.Empty;
+            _opening = 0;
+            SelectDefaultAccount();
+        }
+    }
+
+    private async Task RemoveAccountAsync(Guid id)
+    {
+        await ApplyAsync(Finance.RemoveAccountAsync(id, CancellationToken.None));
+        SelectDefaultAccount();
+    }
+
+    private async Task RestoreAccountAsync(Guid id)
+    {
+        await ApplyAsync(Records.ChangeAsync<Account>(id, a => Result.Ok(a with { IsArchived = false }), CancellationToken.None));
+        SelectDefaultAccount();
+    }
+
+    private async Task CreateCategoryAsync()
+    {
+        var parent = Book?.Categories.FirstOrDefault(c => c.Id == _parentId);
+        var category = Category.Create(_categoryName, parent?.IsIncome ?? _categoryIsIncome, parent);
+        if (Report(category) && await ApplyAsync(Records.SaveAsync(category.Value, CancellationToken.None)))
+        {
+            _categoryName = string.Empty;
+        }
+    }
+
+    private Task SetCategoryHiddenAsync(Category category, bool hidden) =>
+        ApplyAsync(Records.SaveAsync(category with { IsArchived = hidden }, CancellationToken.None));
+
+    private Task ToggleHiddenAsync() =>
+        ApplyAsync(Records.ChangeAsync<FinanceSettings>(
+            FinanceSettings.SingletonId,
+            s => Result.Ok(s with { HideBalances = !s.HideBalances }),
+            CancellationToken.None,
+            () => new FinanceSettings()));
+}

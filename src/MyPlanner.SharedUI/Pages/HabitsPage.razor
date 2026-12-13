@@ -1,0 +1,187 @@
+@page "/habits"
+@using MyPlanner.Domain.Habits
+@inherits PlannerPage
+@inject RecordService Records
+@inject TaskService Planner
+@inject IJSRuntime Js
+
+<header class="page-header">
+    <h1>Привычки</h1>
+</header>
+
+<nav class="chips" aria-label="Связанные разделы">
+    <a class="chip" href="goals">Цели и обзор недели</a>
+</nav>
+
+@if (Error is not null)
+{
+    <p class="form__error" role="alert">@Error</p>
+}
+
+@if (_habits.Count > 0)
+{
+    <section class="card">
+        <h2 class="card__title">Активность</h2>
+        <Heatmap Activity="HabitStats.Activity(_habits)" Today="Planner.Today" />
+    </section>
+}
+
+<form class="form card" @onsubmit="CreateAsync">
+    <label class="field">
+        <span>Новая привычка</span>
+        <input id="habit-title" maxlength="@Habit.MaxTitleLength" @bind="_title" />
+    </label>
+    <label class="field field--inline">
+        <input type="checkbox" @bind="_isAvoid" />
+        <span>Привычка «не делать»</span>
+    </label>
+    <fieldset class="chips">
+        <legend>Дни (если не выбрано — каждый день)</legend>
+        @foreach (var (day, name) in WeekDays)
+        {
+            <button type="button" class="chip" aria-pressed="@(_days.Contains(day) ? "true" : "false")"
+                    @onclick="() => ToggleDay(day)">@name</button>
+        }
+    </fieldset>
+    <button type="submit" class="button">Добавить привычку</button>
+</form>
+
+@if (_habits.Count == 0)
+{
+    <StateView Kind="StateKind.Empty" Title="Привычек пока нет" Message="Пропуски не штрафуются: серия просто начнётся заново." />
+}
+
+<ul class="tasks">
+    @foreach (var habit in _habits)
+    {
+        var today = Planner.Today;
+        var paused = habit.IsPaused(today);
+        <li class="card task" @key="habit.Id" data-habit>
+            <p class="task__title">@habit.Title</p>
+            <p class="task__meta">
+                @(habit.IsAvoid ? "Не делать · " : null)Серия: <span data-streak>@habit.Streak(today)</span>
+                @(paused ? " · на паузе" : null)
+            </p>
+            <div class="week-marks">
+                @for (var offset = 6; offset >= 0; offset--)
+                {
+                    var date = today.AddDays(-offset);
+                    <button type="button" class="week-marks__day @MarkClass(habit, date)" data-date="@date.ToString("O")"
+                            disabled="@(date < habit.CreatedOn)"
+                            aria-pressed="@(habit.IsMarked(date) ? "true" : "false")"
+                            aria-label="@(habit.IsAvoid ? "Срыв" : "Выполнено"): @Ui.Date(date)"
+                            @onclick="() => ToggleAsync(habit.Id, date)">
+                        <span>@date.ToString("ddd", Ui.Russian)</span>
+                        <span>@date.Day</span>
+                    </button>
+                }
+            </div>
+            <p class="task__meta">@(habit.IsAvoid ? "Отмечайте только дни срыва." : "Нажмите на день, чтобы отметить выполнение.")</p>
+            <div class="task__actions">
+                @if (paused)
+                {
+                    <button type="button" class="button" data-action="resume-habit" @onclick="() => ResumeAsync(habit.Id)">Снять паузу</button>
+                }
+                else
+                {
+                    <button type="button" class="button button--ghost" data-action="pause-sick" @onclick="() => PauseAsync(habit.Id, Sickness)">Пауза: болезнь</button>
+                    <button type="button" class="button button--ghost" @onclick="() => PauseAsync(habit.Id, Trip)">Пауза: поездка</button>
+                }
+                <button type="button" class="button button--ghost" @onclick="() => DeleteAsync(habit.Id)">
+                    @(_confirmDelete == habit.Id ? "Точно удалить?" : "Удалить")
+                </button>
+            </div>
+        </li>
+    }
+</ul>
+
+@code {
+    private const string Sickness = "Болезнь";
+    private const string Trip = "Поездка";
+
+    private static readonly (DayOfWeek Day, string Name)[] WeekDays =
+    [
+        (DayOfWeek.Monday, "Пн"),
+        (DayOfWeek.Tuesday, "Вт"),
+        (DayOfWeek.Wednesday, "Ср"),
+        (DayOfWeek.Thursday, "Чт"),
+        (DayOfWeek.Friday, "Пт"),
+        (DayOfWeek.Saturday, "Сб"),
+        (DayOfWeek.Sunday, "Вс"),
+    ];
+
+    private IReadOnlyList<Habit> _habits = [];
+    private readonly HashSet<DayOfWeek> _days = [];
+    private string _title = string.Empty;
+    private bool _isAvoid;
+    private Guid? _confirmDelete;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync() =>
+        _habits = OrEmpty(await Records.ListAsync<Habit>(CancellationToken.None))
+            .OrderBy(h => h.Title, StringComparer.CurrentCultureIgnoreCase)
+            .ToArray();
+
+    private static string MarkClass(Habit habit, DateOnly date)
+    {
+        if (!habit.IsScheduled(date))
+        {
+            return "week-marks__day--off";
+        }
+
+        return habit.IsMarked(date)
+            ? habit.IsAvoid ? "week-marks__day--slip" : "week-marks__day--done"
+            : string.Empty;
+    }
+
+    private void ToggleDay(DayOfWeek day)
+    {
+        if (!_days.Remove(day))
+        {
+            _days.Add(day);
+        }
+    }
+
+    private async Task CreateAsync()
+    {
+        var habit = Habit.Create(_title, _isAvoid, [.. _days], Planner.Today);
+        if (Report(habit) && Report(await Records.SaveAsync(habit.Value, CancellationToken.None)))
+        {
+            _title = string.Empty;
+            _isAvoid = false;
+            _days.Clear();
+            await LoadAsync();
+        }
+    }
+
+    private async Task ChangeAsync(Guid id, Func<Habit, Result<Habit>> change)
+    {
+        Report(await Records.ChangeAsync(id, change, CancellationToken.None));
+        _confirmDelete = null;
+        await LoadAsync();
+    }
+
+    private async Task ToggleAsync(Guid id, DateOnly date)
+    {
+        await ChangeAsync(id, h => h.Toggle(date, Planner.Today));
+        await Ui.VibrateAsync(Js);
+    }
+
+    private Task PauseAsync(Guid id, string reason) => ChangeAsync(id, h => h.Pause(Planner.Today, reason));
+
+    private Task ResumeAsync(Guid id) => ChangeAsync(id, h => h.Resume(Planner.Today));
+
+    private async Task DeleteAsync(Guid id)
+    {
+        if (_confirmDelete != id)
+        {
+            _confirmDelete = id;
+            return;
+        }
+
+        Report(await Records.DeleteAsync<Habit>(id, CancellationToken.None));
+        _confirmDelete = null;
+        await LoadAsync();
+    }
+}

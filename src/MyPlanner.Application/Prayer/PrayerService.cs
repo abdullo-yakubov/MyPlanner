@@ -15,6 +15,15 @@ public sealed class PrayerService(CachedApiFetcher fetcher)
         int year,
         int month,
         PrayerSettings settings,
+        CancellationToken cancellationToken) =>
+        GetMonthAsync(location, year, month, settings, forceRefresh: false, cancellationToken);
+
+    public Task<Result<FetchOutcome<IReadOnlyList<PrayerDay>>>> GetMonthAsync(
+        GeoLocation location,
+        int year,
+        int month,
+        PrayerSettings settings,
+        bool forceRefresh,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(location);
@@ -26,7 +35,7 @@ public sealed class PrayerService(CachedApiFetcher fetcher)
         return fetcher.GetAsync(
             cacheKey: key,
             uri: AladhanApi.BuildCalendarUri(location, year, month, settings),
-            ttl: CalendarCacheTtl,
+            ttl: forceRefresh ? TimeSpan.Zero : CalendarCacheTtl,
             parse: (body, _) => AladhanApi.ParseCalendar(body, location, year, month, settings),
             cancellationToken: cancellationToken);
     }

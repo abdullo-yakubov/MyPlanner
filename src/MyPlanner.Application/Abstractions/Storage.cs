@@ -43,14 +43,30 @@ public interface IConnectivityService
     bool IsOnline { get; }
 }
 
-/// <summary>Резервное копирование (интерфейс; реализация запланирована на V0.2.0+).</summary>
+/// <summary>Описание резервной копии: что в ней лежит. Counts — число записей по разделам.</summary>
+public sealed record BackupSummary(
+    int FormatVersion,
+    int SchemaVersion,
+    DateTimeOffset CreatedAtUtc,
+    IReadOnlyDictionary<string, int> Counts);
+
+/// <summary>Локальная зашифрованная резервная копия всех данных приложения. Облако не используется.</summary>
 public interface IBackupService
 {
-    Task<Domain.Common.Result<string>> CreateBackupAsync(CancellationToken cancellationToken);
+    Task<Domain.Common.Result<byte[]>> CreateAsync(string password, CancellationToken cancellationToken = default);
+
+    /// <summary>Проверяет пароль, целостность и версию без изменения данных.</summary>
+    Task<Domain.Common.Result<BackupSummary>> InspectAsync(byte[] backup, string password, CancellationToken cancellationToken = default);
+
+    /// <summary>Полностью заменяет данные содержимым копии одной транзакцией.</summary>
+    Task<Domain.Common.Result<BackupSummary>> RestoreAsync(byte[] backup, string password, CancellationToken cancellationToken = default);
 }
 
-/// <summary>Локальные уведомления (интерфейс; реализация запланирована на V0.2.0+).</summary>
-public interface INotificationService
+/// <summary>Сохранение и выбор файлов средствами платформы.</summary>
+public interface IFileTransfer
 {
-    Task<Domain.Common.Result> ShowAsync(string title, string body, CancellationToken cancellationToken);
+    Task<Domain.Common.Result> SaveAsync(string fileName, string mimeType, byte[] content, CancellationToken cancellationToken = default);
+
+    /// <summary>Значение null — пользователь отменил выбор.</summary>
+    Task<Domain.Common.Result<byte[]?>> PickAsync(CancellationToken cancellationToken = default);
 }

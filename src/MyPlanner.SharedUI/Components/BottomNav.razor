@@ -27,7 +27,10 @@
     ];
 
     // Страницы, открываемые из вкладки «Ещё».
-    private static readonly string[] MoreRoutes = ["more", "settings", "profile"];
+    private static readonly string[] MoreRoutes = ["more", "settings", "profile", "calendar", "goals", "habits", "notes", "sleep", "finance", "fitness", "analytics", "smart-plan"];
+
+    // Страницы, открываемые из вкладки «Задачи».
+    private static readonly string[] TaskRoutes = ["board", "matrix", "templates"];
 
     private int _activeIndex;
 
@@ -45,6 +48,11 @@
         if (MoreRoutes.Contains(segment, StringComparer.OrdinalIgnoreCase))
         {
             return Tabs.Length - 1;
+        }
+
+        if (TaskRoutes.Contains(segment, StringComparer.OrdinalIgnoreCase))
+        {
+            segment = "tasks";
         }
 
         var index = Array.FindIndex(Tabs, tab => string.Equals(tab.Href, segment, StringComparison.OrdinalIgnoreCase));

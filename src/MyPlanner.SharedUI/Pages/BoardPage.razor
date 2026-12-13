@@ -1,0 +1,93 @@
+@page "/board"
+@inherits PlannerPage
+@inject TaskService Planner
+
+<header class="page-header">
+    <h1>Канбан</h1>
+</header>
+
+@if (Error is not null)
+{
+    <p class="form__error" role="alert">@Error</p>
+}
+
+<label class="field">
+    <span>Проект</span>
+    <select id="board-project" @bind="_project">
+        <option value="">Все задачи</option>
+        @foreach (var project in _tasks.Select(t => t.Details.Project).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            <option value="@project">@project</option>
+        }
+    </select>
+</label>
+
+<div class="columns">
+    @foreach (var (status, title) in Columns)
+    {
+        var items = Visible.Where(t => t.Status == status).ToArray();
+        <section class="columns__item" data-column="@status">
+            <h2 class="card__title">@title · @items.Length</h2>
+            @if (items.Length == 0)
+            {
+                <p class="task__meta">Пусто</p>
+            }
+            @foreach (var task in items)
+            {
+                <div class="card task" @key="task.Id">
+                    <p class="task__title">@task.Details.Title</p>
+                    <p class="task__meta">@Ui.Describe(task.Details)</p>
+                    <div class="task__actions">
+                        @if (status == PlanStatus.Todo)
+                        {
+                            <button type="button" class="button button--ghost" data-action="start"
+                                    @onclick="() => RunAsync(Planner.MoveToAsync(task.Id, PlanStatus.InProgress, CancellationToken.None))">В работу →</button>
+                        }
+                        else if (status == PlanStatus.InProgress)
+                        {
+                            <button type="button" class="button button--ghost"
+                                    @onclick="() => RunAsync(Planner.MoveToAsync(task.Id, PlanStatus.Todo, CancellationToken.None))">← Назад</button>
+                            <button type="button" class="button" data-action="complete"
+                                    @onclick="() => RunAsync(Planner.CompleteAsync(task.Id, CancellationToken.None))">Готово</button>
+                        }
+                        else
+                        {
+                            <button type="button" class="button button--ghost"
+                                    @onclick="() => RunAsync(Planner.MoveToAsync(task.Id, PlanStatus.Todo, CancellationToken.None))">Вернуть</button>
+                        }
+                    </div>
+                </div>
+            }
+        </section>
+    }
+</div>
+
+@code {
+    private static readonly (PlanStatus Status, string Title)[] Columns =
+    [
+        (PlanStatus.Todo, "К выполнению"),
+        (PlanStatus.InProgress, "В работе"),
+        (PlanStatus.Done, "Готово"),
+    ];
+
+    private IReadOnlyList<PlanTask> _tasks = [];
+    private string _project = string.Empty;
+
+    private IEnumerable<PlanTask> Visible => _tasks.Where(t =>
+        _project.Length == 0 || string.Equals(t.Details.Project, _project, StringComparison.OrdinalIgnoreCase));
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync() =>
+        _tasks = OrEmpty(await Planner.GetAllAsync(CancellationToken.None))
+            .Where(t => !t.IsDeleted && !t.IsArchived)
+            .OrderBy(t => t.Details.DueDate ?? DateOnly.MaxValue)
+            .ThenByDescending(t => t.Details.Priority)
+            .ToArray();
+
+    private async Task RunAsync(Task<Result<PlanTask>> operation)
+    {
+        Report(await operation);
+        await LoadAsync();
+    }
+}

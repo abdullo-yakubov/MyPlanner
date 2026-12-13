@@ -1,0 +1,150 @@
+@page "/weather"
+@using MyPlanner.Application.Integration
+@using MyPlanner.Domain.Location
+@using MyPlanner.Domain.Weather
+@inherits PlannerPage
+@inject ConnectedService Connected
+@inject TimeProvider Clock
+
+<header class="page-header">
+    <h1>Погода</h1>
+</header>
+
+<label class="field">
+    <span>Город</span>
+    <select id="weather-city" value="@_cityCode" @onchange="ChangeCityAsync">
+        @foreach (var city in CityCatalog.All)
+        {
+            <option value="@city.Code">@city.Name</option>
+        }
+    </select>
+</label>
+
+@if (Error is not null)
+{
+    <p class="form__error" role="alert">@Error</p>
+}
+
+@if (_outcome is null)
+{
+    @if (_busy)
+    {
+        <StateView Kind="StateKind.Empty" Title="Загружаем прогноз" />
+    }
+    else
+    {
+        <StateView Kind="StateKind.Empty" Title="Прогноза пока нет"
+                   Message="Нужно подключение к интернету, чтобы получить его впервые." OnRetry="() => LoadAsync(true)" />
+    }
+}
+else
+{
+    var forecast = _outcome.Value;
+    var current = forecast.Current;
+
+    <Card Title="@forecast.LocationName">
+        <p class="weather__now">
+            <span aria-hidden="true">@WeatherIcons.For(current.Condition, current.IsDay)</span>
+            <span data-temperature>@Degrees(current.TemperatureC)</span>
+        </p>
+        <p>@current.ConditionText, ощущается как @Degrees(current.ApparentTemperatureC)</p>
+        <p class="task__meta">
+            Влажность @current.HumidityPercent% · ветер @Math.Round(current.WindSpeedKmh) км/ч
+            @if (current.PrecipitationProbabilityPercent is { } chance)
+            {
+                <text> · вероятность осадков @chance%</text>
+            }
+        </p>
+        <Freshness Source="@forecast.SourceName" FetchedAt="_outcome.FetchedAt" IsStale="_outcome.IsStale"
+                   StaleReason="@_outcome.StaleReason?.Message" Busy="_busy" OnRefresh="() => LoadAsync(true)" />
+    </Card>
+
+    <Card Title="Ближайшие 24 часа">
+        <ol class="weather__hours">
+            @foreach (var hour in NextHours(forecast))
+            {
+                <li data-hour>
+                    <span>@Ui.Time(Ui.Local(hour.Time))</span>
+                    <span aria-hidden="true">@WeatherIcons.For(hour.Condition, hour.IsDay)</span>
+                    <strong>@Degrees(hour.TemperatureC)</strong>
+                    <span class="task__meta">@(hour.PrecipitationProbabilityPercent is { } p ? $"{p}%" : "—")</span>
+                </li>
+            }
+        </ol>
+    </Card>
+
+    <Card Title="7 дней">
+        <ul class="rows">
+            @foreach (var day in forecast.Daily.Take(7))
+            {
+                <li class="row" data-day>
+                    <span>@Ui.DayName(day.Date)</span>
+                    <span title="@day.ConditionText">@WeatherIcons.For(day.Condition, true) @day.ConditionText</span>
+                    <strong>@Degrees(day.MinTemperatureC) … @Degrees(day.MaxTemperatureC)</strong>
+                    <span class="task__meta">
+                        Осадки: @(day.PrecipitationProbabilityMaxPercent is { } p ? $"{p}%" : "—") ·
+                        восход @Ui.Time(Ui.Local(day.Sunrise)) · закат @Ui.Time(Ui.Local(day.Sunset))
+                    </span>
+                </li>
+            }
+        </ul>
+    </Card>
+
+    <p class="task__meta">
+        Вероятность осадков — оценка модели, а не гарантия.
+        Погодные данные: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0).
+    </p>
+}
+
+@code {
+    private FetchOutcome<WeatherForecast>? _outcome;
+    private string _cityCode = CityCatalog.DefaultCode;
+    private bool _busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var preferences = await Connected.GetPreferencesAsync(CancellationToken.None);
+        if (preferences.IsSuccess)
+        {
+            _cityCode = preferences.Value.CityCode;
+        }
+
+        await LoadAsync(false);
+    }
+
+    private async Task ChangeCityAsync(ChangeEventArgs args)
+    {
+        var code = CityCatalog.FindOrDefault(args.Value as string).Code;
+        if (Report(await Connected.ChangePreferencesAsync(p => p with { CityCode = code }, CancellationToken.None)))
+        {
+            _cityCode = code;
+            _outcome = null;
+            await LoadAsync(false);
+        }
+    }
+
+    private async Task LoadAsync(bool force)
+    {
+        _busy = true;
+        var result = await Connected.GetWeatherAsync(force, CancellationToken.None);
+        _busy = false;
+        if (result.IsSuccess)
+        {
+            Error = null;
+            _outcome = result.Value;
+        }
+        else
+        {
+            Error = result.Error.Message;
+        }
+    }
+
+    /// <summary>Из сохранённого прогноза отбрасываются уже прошедшие часы.</summary>
+    private IEnumerable<HourlyWeather> NextHours(WeatherForecast forecast)
+    {
+        var from = Clock.GetUtcNow().AddHours(-1);
+        return forecast.Hourly.Where(h => h.Time > from).Take(24);
+    }
+
+    private static string Degrees(double value) => FormattableString.Invariant($"{Math.Round(value):0}°");
+}

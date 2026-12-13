@@ -1,0 +1,211 @@
+@page "/notifications"
+@using MyPlanner.Application.Notifications
+@using MyPlanner.Domain.Notifications
+@inherits PlannerPage
+@inject RecordService Records
+@inject ReminderService Reminders
+@inject INotificationScheduler Scheduler
+
+<header class="page-header">
+    <h1>Уведомления</h1>
+</header>
+
+@if (Error is not null)
+{
+    <p class="form__error" role="alert">@Error</p>
+}
+
+<Card Title="Диагностика">
+    @if (!_capability.IsSupported)
+    {
+        <p>На этом устройстве системные уведомления недоступны. Напоминания видны только внутри приложения.</p>
+    }
+    else
+    {
+        <ul class="rows">
+            <li class="row"><span>Разрешение на уведомления</span><span>@Yes(_capability.CanPost)</span></li>
+            <li class="row"><span>Точные будильники</span><span>@Yes(_capability.CanScheduleExact)</span></li>
+            <li class="row"><span>Без ограничений батареи</span><span>@Yes(_capability.IgnoresBatteryOptimizations)</span></li>
+        </ul>
+        @if (!_capability.CanPost)
+        {
+            <button type="button" class="button" @onclick="RequestAsync">Разрешить уведомления</button>
+            <button type="button" class="button button--ghost" @onclick="Scheduler.OpenAppSettings">Настройки приложения</button>
+        }
+        @if (!_capability.CanScheduleExact)
+        {
+            <button type="button" class="button button--ghost" @onclick="Scheduler.OpenExactAlarmSettings">Разрешить точные будильники</button>
+        }
+        <p class="task__meta">
+            Без этих разрешений Android может сдвигать или откладывать напоминания. На телефонах Honor и других
+            с агрессивной экономией заряда добавьте приложение в исключения батареи — иначе напоминания
+            могут не сработать при закрытом приложении. Точное время не гарантируется.
+        </p>
+        <button type="button" class="button button--ghost" @onclick="RefreshCapability">Проверить снова</button>
+    }
+</Card>
+
+<Card Title="Какие напоминания включены">
+    @foreach (var category in ReminderCategories.All)
+    {
+        var current = category;
+        <label class="field field--inline">
+            <input type="checkbox" checked="@_preferences.IsEnabled(current)" @onchange="e => ToggleCategoryAsync(current, e.Value is true)" />
+            <span>@ReminderCategories.Title(current)</span>
+        </label>
+    }
+</Card>
+
+<Card Title="Звук и экран блокировки">
+    <label class="field field--inline"><input type="checkbox" checked="@_preferences.Sound" @onchange="e => ChangeAsync(p => p with { Sound = e.Value is true })" /><span>Звук</span></label>
+    <label class="field field--inline"><input type="checkbox" checked="@_preferences.Vibration" @onchange="e => ChangeAsync(p => p with { Vibration = e.Value is true })" /><span>Вибрация</span></label>
+    <label class="field field--inline"><input type="checkbox" checked="@_preferences.HideOnLockScreen" @onchange="e => ChangeAsync(p => p with { HideOnLockScreen = e.Value is true })" /><span>Скрывать текст на экране блокировки</span></label>
+</Card>
+
+<Card Title="Тихие часы">
+    <label class="field field--inline"><input type="checkbox" checked="@_preferences.QuietHoursEnabled" @onchange="e => ChangeAsync(p => p with { QuietHoursEnabled = e.Value is true })" /><span>Включить</span></label>
+    <label class="field"><span>С</span><input type="time" value="@_preferences.QuietFrom.ToString("HH:mm")" @onchange="e => SetTimeAsync(e.Value as string, t => p => p with { QuietFrom = t })" /></label>
+    <label class="field"><span>До</span><input type="time" value="@_preferences.QuietTo.ToString("HH:mm")" @onchange="e => SetTimeAsync(e.Value as string, t => p => p with { QuietTo = t })" /></label>
+    <p class="task__meta">Исключения, которые звучат и в тихие часы:</p>
+    @foreach (var category in ReminderCategories.All)
+    {
+        var current = category;
+        <label class="field field--inline">
+            <input type="checkbox" checked="@_preferences.QuietExceptions.Contains(current)" @onchange="e => ToggleExceptionAsync(current, e.Value is true)" />
+            <span>@ReminderCategories.Title(current)</span>
+        </label>
+    }
+</Card>
+
+<Card Title="Время и заблаговременность">
+    <label class="field"><span>Намаз: за сколько минут напомнить</span><input type="number" min="0" max="120" value="@_preferences.PrayerLeadMinutes" @onchange="e => SetNumberAsync(e.Value as string, 0, 120, (p, n) => p with { PrayerLeadMinutes = n })" /></label>
+    <label class="field"><span>События: за сколько минут напомнить</span><input type="number" min="0" max="1440" value="@_preferences.EventLeadMinutes" @onchange="e => SetNumberAsync(e.Value as string, 0, 1440, (p, n) => p with { EventLeadMinutes = n })" /></label>
+    <label class="field"><span>Утреннее напоминание</span><input type="time" value="@_preferences.MorningTime.ToString("HH:mm")" @onchange="e => SetTimeAsync(e.Value as string, t => p => p with { MorningTime = t })" /></label>
+    <label class="field"><span>Вечернее напоминание</span><input type="time" value="@_preferences.EveningTime.ToString("HH:mm")" @onchange="e => SetTimeAsync(e.Value as string, t => p => p with { EveningTime = t })" /></label>
+    <label class="field field--inline"><input type="checkbox" checked="@_preferences.JumuahReminder" @onchange="e => ChangeAsync(p => p with { JumuahReminder = e.Value is true })" /><span>Напоминание о джума</span></label>
+    <button type="button" class="button" @onclick="RescheduleAsync">Пересоздать напоминания</button>
+    @if (_planned is { } count)
+    {
+        <p class="task__meta">Запланировано на ближайшие @ReminderPlanner.HorizonDays дн.: @count.</p>
+    }
+</Card>
+
+<Card Title="История">
+    @if (_history.Count == 0)
+    {
+        <p>Доставленных уведомлений пока нет.</p>
+    }
+    else
+    {
+        <ul class="rows">
+            @foreach (var item in _history)
+            {
+                <li class="row" @key="item.Id">
+                    <span>@(_preferences.HideOnLockScreen ? ReminderCategories.Title(item.Category) : item.Title)</span>
+                    <span>@Ui.Local(item.DeliveredAtUtc).ToString("d MMM HH:mm", Ui.Russian)</span>
+                </li>
+            }
+        </ul>
+        <button type="button" class="button button--ghost" @onclick="ClearHistoryAsync">Очистить историю</button>
+    }
+</Card>
+
+@code {
+    private NotificationPreferences _preferences = new();
+    private NotificationCapability _capability = new(false, false, false, false);
+    private IReadOnlyList<NotificationRecord> _history = [];
+    private int? _planned;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _capability = Scheduler.GetCapability();
+        var loaded = await Reminders.GetPreferencesAsync(CancellationToken.None);
+        if (Report(loaded))
+        {
+            _preferences = loaded.Value;
+        }
+
+        await LoadHistoryAsync();
+    }
+
+    private async Task LoadHistoryAsync() =>
+        _history = OrEmpty(await Records.ListAsync<NotificationRecord>(CancellationToken.None))
+            .OrderByDescending(r => r.DeliveredAtUtc)
+            .Take(50)
+            .ToList();
+
+    private void RefreshCapability() => _capability = Scheduler.GetCapability();
+
+    private async Task RequestAsync()
+    {
+        await Scheduler.RequestPermissionAsync(CancellationToken.None);
+        RefreshCapability();
+    }
+
+    private async Task ChangeAsync(Func<NotificationPreferences, NotificationPreferences> change)
+    {
+        var result = await Records.ChangeAsync<NotificationPreferences>(
+            NotificationPreferences.SingleId,
+            p => Result.Ok(change(p)),
+            CancellationToken.None,
+            () => new NotificationPreferences());
+        if (!Report(result))
+        {
+            return;
+        }
+
+        var loaded = await Reminders.GetPreferencesAsync(CancellationToken.None);
+        if (Report(loaded))
+        {
+            _preferences = loaded.Value;
+        }
+
+        await RescheduleAsync();
+    }
+
+    private Task ToggleCategoryAsync(ReminderCategory category, bool enabled) =>
+        ChangeAsync(p => p with
+        {
+            Disabled = enabled ? p.Disabled.Where(c => c != category).ToList() : p.Disabled.Append(category).Distinct().ToList(),
+        });
+
+    private Task ToggleExceptionAsync(ReminderCategory category, bool enabled) =>
+        ChangeAsync(p => p with
+        {
+            QuietExceptions = enabled ? p.QuietExceptions.Append(category).Distinct().ToList() : p.QuietExceptions.Where(c => c != category).ToList(),
+        });
+
+    private Task SetTimeAsync(string? value, Func<TimeOnly, Func<NotificationPreferences, NotificationPreferences>> apply) =>
+        TimeOnly.TryParse(value, System.Globalization.CultureInfo.InvariantCulture, out var time)
+            ? ChangeAsync(apply(time))
+            : Task.CompletedTask;
+
+    private Task SetNumberAsync(string? value, int min, int max, Func<NotificationPreferences, int, NotificationPreferences> apply) =>
+        int.TryParse(value, out var number) && number >= min && number <= max
+            ? ChangeAsync(p => apply(p, number))
+            : Task.CompletedTask;
+
+    private async Task RescheduleAsync()
+    {
+        var result = await Reminders.RescheduleAsync(CancellationToken.None);
+        if (Report(result))
+        {
+            _planned = result.Value.Count;
+        }
+    }
+
+    private async Task ClearHistoryAsync()
+    {
+        foreach (var item in _history)
+        {
+            if (!Report(await Records.DeleteAsync<NotificationRecord>(item.Id, CancellationToken.None)))
+            {
+                break;
+            }
+        }
+
+        await LoadHistoryAsync();
+    }
+
+    private static string Yes(bool value) => value ? "да" : "нет";
+}

@@ -1,0 +1,214 @@
+@page "/finance/debts"
+@using MyPlanner.Domain.Finance
+@inherits FinancePageBase
+
+<header class="page-header">
+    <h1>Долги и займы</h1>
+</header>
+
+<FinanceNav />
+
+@if (Error is not null)
+{
+    <p class="form__error" role="alert">@Error</p>
+}
+
+@if (Book is { } book)
+{
+    var today = Today;
+    var active = book.Accounts.Where(a => !a.IsArchived).ToArray();
+
+    <p class="task__meta">Я должен: @Amount(book.IOwe()) · Мне должны: @Amount(book.OwedToMe())</p>
+
+    @if (book.Debts.Count == 0)
+    {
+        <StateView Kind="StateKind.Empty" Title="Долгов нет" />
+    }
+
+    <ul class="tasks">
+        @foreach (var debt in book.Debts.OrderBy(d => d.IsClosed()).ThenBy(d => d.DueDate ?? DateOnly.MaxValue))
+        {
+            <li class="card task" @key="debt.Id" data-debt>
+                <p class="task__title">@(debt.Direction == DebtDirection.Borrowed ? "Я должен" : "Мне должен"): @debt.Counterparty</p>
+                <p class="task__meta">
+                    Остаток @Amount(debt.Remaining()) из @Amount(debt.Principal) · с @Ui.Date(debt.OpenedOn)
+                    @(debt.DueDate is { } due ? $" · вернуть до {Ui.Date(due)}" : null)
+                </p>
+                @if (debt.Note is not null)
+                {
+                    <p class="task__meta">@debt.Note</p>
+                }
+                @if (debt.IsOverdue(today))
+                {
+                    <p class="form__error" role="status">Срок возврата прошёл.</p>
+                }
+                @if (debt.IsClosed())
+                {
+                    <p class="notice">Долг закрыт</p>
+                }
+
+                @if (debt.Payments.Count > 0)
+                {
+                    <details>
+                        <summary>История платежей (@debt.Payments.Count)</summary>
+                        <ul>
+                            @foreach (var payment in debt.Payments.OrderByDescending(p => p.Date))
+                            {
+                                <li>
+                                    @Ui.Date(payment.Date): @Amount(payment.Amount) · @(payment.AccountId is null ? "вне счетов" : book.AccountName(payment.AccountId))
+                                    <button type="button" class="button button--ghost" @onclick="() => RemovePaymentAsync(debt.Id, payment.Id)">Отменить</button>
+                                </li>
+                            }
+                        </ul>
+                    </details>
+                }
+
+                <div class="task__actions">
+                    @if (!debt.IsClosed())
+                    {
+                        <button type="button" class="button" data-action="repay" @onclick="() => OpenRepayment(debt)">Записать возврат</button>
+                    }
+                    @if (_confirmDelete == debt.Id)
+                    {
+                        <button type="button" class="button" @onclick="() => DeleteAsync(debt.Id)">Удалить вместе с платежами</button>
+                        <button type="button" class="button button--ghost" @onclick="() => _confirmDelete = null">Отмена</button>
+                    }
+                    else
+                    {
+                        <button type="button" class="button button--ghost" @onclick="() => _confirmDelete = debt.Id">Удалить</button>
+                    }
+                </div>
+
+                @if (_repaying == debt.Id)
+                {
+                    <div class="form" data-form="repayment">
+                        <label class="field">
+                            <span>Сумма (можно часть)</span>
+                            <input id="repay-amount" type="number" inputmode="decimal" step="0.01" min="0.01" max="@debt.Remaining()" @bind="_paymentAmount" />
+                        </label>
+                        <label class="field">
+                            <span>Дата</span>
+                            <input type="date" @bind="_paymentDate" />
+                        </label>
+                        <label class="field">
+                            <span>@(debt.Direction == DebtDirection.Borrowed ? "С какого счёта" : "На какой счёт")</span>
+                            <select @bind="_paymentAccount">
+                                <option value="">Не менять остатки</option>
+                                @foreach (var account in active)
+                                {
+                                    <option value="@account.Id">@account.Name</option>
+                                }
+                            </select>
+                        </label>
+                        <button type="button" class="button" data-action="save-repayment" @onclick="() => RepayAsync(debt.Id)">Сохранить</button>
+                    </div>
+                }
+            </li>
+        }
+    </ul>
+
+    <form class="form card" @onsubmit="CreateAsync" data-form="debt">
+        <label class="field">
+            <span>Кто</span>
+            <select @bind="_direction">
+                <option value="@DebtDirection.Borrowed">Я взял в долг</option>
+                <option value="@DebtDirection.Lent">Я дал в долг</option>
+            </select>
+        </label>
+        <label class="field">
+            <span>Имя или организация</span>
+            <input id="debt-name" maxlength="@Money.MaxNameLength" @bind="_counterparty" />
+        </label>
+        <div class="row">
+            <label class="field">
+                <span>Сумма</span>
+                <input id="debt-amount" type="number" inputmode="decimal" step="0.01" min="0.01" @bind="_principal" />
+            </label>
+            <label class="field">
+                <span>Дата</span>
+                <input type="date" @bind="_openedOn" />
+            </label>
+        </div>
+        <label class="field">
+            <span>Вернуть до (необязательно)</span>
+            <input type="date" @bind="_dueDate" />
+        </label>
+        <label class="field">
+            <span>Движение денег</span>
+            <select @bind="_accountId">
+                <option value="">Долг уже был — остатки не менять</option>
+                @foreach (var account in active)
+                {
+                    <option value="@account.Id">Через счёт «@account.Name»</option>
+                }
+            </select>
+        </label>
+        <label class="field">
+            <span>Комментарий</span>
+            <input maxlength="@Money.MaxNoteLength" @bind="_note" />
+        </label>
+        <button type="submit" class="button">Добавить долг</button>
+    </form>
+}
+
+@code {
+    private DebtDirection _direction = DebtDirection.Borrowed;
+    private string _counterparty = string.Empty;
+    private decimal? _principal;
+    private DateOnly _openedOn;
+    private DateOnly? _dueDate;
+    private Guid? _accountId;
+    private string? _note;
+
+    private Guid? _repaying;
+    private Guid _paymentId;
+    private decimal? _paymentAmount;
+    private DateOnly _paymentDate;
+    private Guid? _paymentAccount;
+    private Guid? _confirmDelete;
+
+    protected override Task OnInitializedAsync()
+    {
+        _openedOn = Today;
+        return ReloadAsync();
+    }
+
+    private async Task CreateAsync()
+    {
+        var debt = Debt.Create(_direction, _counterparty, _principal ?? 0, _openedOn, _accountId, _dueDate, _note);
+        if (Report(debt) && await ApplyAsync(Records.SaveAsync(debt.Value, CancellationToken.None)))
+        {
+            _counterparty = string.Empty;
+            _principal = null;
+            _dueDate = null;
+            _note = null;
+        }
+    }
+
+    private void OpenRepayment(Debt debt)
+    {
+        _repaying = debt.Id;
+        _paymentId = Guid.NewGuid();
+        _paymentAmount = debt.Remaining();
+        _paymentDate = Today;
+        _paymentAccount = debt.AccountId;
+    }
+
+    private async Task RepayAsync(Guid debtId)
+    {
+        var (id, amount, date, account) = (_paymentId, _paymentAmount ?? 0, _paymentDate, _paymentAccount);
+        if (await ApplyAsync(Records.ChangeAsync<Debt>(debtId, d => d.Repay(id, amount, date, account), CancellationToken.None)))
+        {
+            _repaying = null;
+        }
+    }
+
+    private Task RemovePaymentAsync(Guid debtId, Guid paymentId) =>
+        ApplyAsync(Records.ChangeAsync<Debt>(debtId, d => Result.Ok(d.RemovePayment(paymentId)), CancellationToken.None));
+
+    private async Task DeleteAsync(Guid id)
+    {
+        _confirmDelete = null;
+        await ApplyAsync(Records.DeleteAsync<Debt>(id, CancellationToken.None));
+    }
+}

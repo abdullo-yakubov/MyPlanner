@@ -330,6 +330,141 @@ p { margin: 0; }
 
 @keyframes sheet-in { from { transform: translateY(100%); } }
 
+/* Задачи и таймер. */
+.field input[type="search"] { width: 100%; }
+.segmented .segmented__option { flex: 1 0 auto; padding: 0 var(--space-3); }
+.tasks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-3); }
+.task__title { font-weight: 600; }
+.task__meta { color: var(--text-muted); font-size: 0.875rem; }
+.task__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.timer { align-items: center; text-align: center; }
+.timer__value { font-size: 3.5rem; font-variant-numeric: tabular-nums; }
+
+/* Планирование, календарь, цели, привычки, заметки, сон. */
+.app__content > * { animation: page-in var(--duration-base) ease; }
+@keyframes page-in { from { opacity: 0; } }
+
+.field textarea {
+    min-height: 6rem;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg);
+    color: var(--text);
+    font: inherit;
+    resize: vertical;
+}
+
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.row > .field { flex: 1 1 8rem; }
+.row--between { justify-content: space-between; }
+
+.chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+
+.chip {
+    min-height: var(--touch-target);
+    display: inline-flex;
+    align-items: center;
+    padding: 0 var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.chip[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+
+.notice { padding: var(--space-3); border: 1px solid var(--accent); border-radius: var(--radius-sm); }
+.notice--warning { border-color: var(--warning); }
+
+.plain-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.is-done { text-decoration: line-through; color: var(--text-muted); }
+.filters { display: flex; flex-direction: column; gap: var(--space-2); }
+.note-text { white-space: pre-wrap; }
+
+/* Вертикальная прокрутка остаётся браузеру, горизонтальный жест — строке. */
+.swipe { touch-action: pan-y; }
+
+.columns { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(14rem, 1fr); gap: var(--space-3); overflow-x: auto; }
+.columns__item { display: flex; flex-direction: column; gap: var(--space-2); }
+.matrix { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+
+.month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--space-1); }
+.month__head { text-align: center; color: var(--text-muted); font-size: 0.75rem; }
+
+.month__day {
+    min-height: var(--touch-target);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
+}
+
+.month__day--other { opacity: 0.5; }
+.month__day--today { border-color: var(--accent); border-width: 2px; }
+.month__count { font-size: 0.75rem; color: var(--accent); }
+
+.progress { height: 0.5rem; border-radius: var(--radius-sm); background: var(--border); overflow: hidden; }
+.progress__fill { height: 100%; background: var(--success); transition: width var(--duration-base) ease; }
+
+.heatmap { display: grid; grid-template-rows: repeat(7, 0.75rem); grid-auto-flow: column; grid-auto-columns: 0.75rem; gap: 3px; overflow-x: auto; }
+.heatmap__cell { border-radius: 2px; background: var(--border); }
+.heatmap__cell--1 { background: color-mix(in srgb, var(--success) 35%, var(--border)); }
+.heatmap__cell--2 { background: color-mix(in srgb, var(--success) 55%, var(--border)); }
+.heatmap__cell--3 { background: color-mix(in srgb, var(--success) 75%, var(--border)); }
+.heatmap__cell--4 { background: var(--success); }
+
+.week-marks { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--space-1); }
+
+.week-marks__day {
+    min-height: var(--touch-target);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg);
+    color: var(--text);
+    font: inherit;
+    font-size: 0.75rem;
+    cursor: pointer;
+}
+
+.week-marks__day--off { border-style: dashed; color: var(--text-muted); }
+.week-marks__day--done { border-color: var(--success); border-width: 2px; }
+/* Срыв отмечается мягко: без красного «штрафа». */
+.week-marks__day--slip { border-color: var(--warning); border-width: 2px; }
+
+.bars { display: flex; align-items: flex-end; gap: 2px; height: 8rem; }
+.bars__item { flex: 1; height: 100%; display: flex; align-items: flex-end; background: var(--bg); border-radius: 2px; }
+.bars__fill { width: 100%; background: var(--accent); border-radius: 2px; }
+
+.ring { position: relative; width: 14rem; max-width: 100%; aspect-ratio: 1; }
+.ring svg { width: 100%; height: 100%; transform: rotate(-90deg); fill: none; stroke-width: 8; }
+.ring__track { stroke: var(--border); }
+.ring__value { stroke: var(--accent); stroke-linecap: round; transition: stroke-dashoffset 1s linear; }
+.ring__label { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 2.75rem; }
+
+summary { min-height: var(--touch-target); display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); cursor: pointer; font-weight: 600; }
+/* display: flex убирает стандартный маркер, поэтому стрелка рисуется здесь. */
+summary::after { content: "▸"; color: var(--text-muted); }
+details[open] > summary::after { content: "▾"; }
+
+/* Чекбокс перед подписью: подпись рядом, а не у противоположного края. */
+.field--inline > input[type="checkbox"]:first-child { flex: none; }
+.field--inline > input[type="checkbox"]:first-child + span { flex: 1; margin-left: var(--space-3); }
+
+fieldset.chips { border: 0; margin: 0; padding: 0; min-width: 0; }
+fieldset.chips > legend { padding: 0; margin-bottom: var(--space-1); }
+button.chip { text-align: left; }
+.card.row { flex-direction: row; }
+
 /* Reduced motion: настройка приложения или системы. */
 .app[data-motion="reduced"] *, .app[data-motion="reduced"] *::before {
     animation: none !important;
@@ -339,3 +474,42 @@ p { margin: 0; }
 @media (prefers-reduced-motion: reduce) {
     *, *::before { animation: none !important; transition: none !important; }
 }
+
+/* Графики */
+:root {
+    --chart-1: var(--accent);
+    --chart-2: var(--success);
+    --chart-3: var(--warning);
+    --chart-4: var(--danger);
+    --chart-5: #8b5cf6;
+    --chart-6: var(--text-muted);
+}
+
+.chart-bars { display: flex; gap: 2px; align-items: stretch; height: 9rem; }
+.chart-bars__column { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.chart-bars__track { flex: 1; display: flex; flex-direction: column-reverse; background: var(--bg); border-radius: 4px; overflow: hidden; }
+.chart-bars__fill { background: var(--accent); }
+.chart-bars__label { font-size: 0.65rem; color: var(--text-muted); text-align: center; overflow: hidden; white-space: nowrap; }
+.chart-line { width: 100%; height: 8rem; }
+.chart-spark { width: 100%; height: 2rem; }
+.chart-donut { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: center; }
+.chart-donut svg { width: 8rem; height: 8rem; }
+.chart-legend { list-style: none; margin: var(--space-2) 0 0; padding: 0; font-size: 0.85rem; }
+.chart-legend__dot { display: inline-block; width: 0.7rem; height: 0.7rem; border-radius: 50%; margin-right: var(--space-1); }
+.chart-rings { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.chart-ring { margin: 0; width: 7rem; text-align: center; }
+.chart-ring svg { width: 5rem; height: 5rem; }
+.chart-ring figcaption { display: flex; flex-direction: column; font-size: 0.8rem; }
+
+/* V0.3.0: подключённые разделы */
+.freshness { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; font-size: .85rem; color: var(--color-muted, #666); }
+.freshness[data-stale] { color: var(--color-warning, #b45309); }
+.weather__now { display: flex; align-items: baseline; gap: 1rem; flex-wrap: wrap; }
+.weather__hours { display: flex; gap: .75rem; overflow-x: auto; padding-bottom: .5rem; }
+.rows { list-style: none; margin: 0; padding: 0; }
+.row { display: flex; justify-content: space-between; gap: 1rem; padding: .4rem 0; border-bottom: 1px solid var(--color-border, #ddd); }
+.table-scroll { overflow-x: auto; }
+.schedule { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
+.day-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: .25rem; }
+.dhikr { display: grid; gap: 1rem; justify-items: center; }
+.dhikr__tap { width: 12rem; height: 12rem; border-radius: 50%; font-size: 3rem; touch-action: manipulation; }

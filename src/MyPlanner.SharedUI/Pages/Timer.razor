@@ -1,7 +1,285 @@
 @page "/timer"
+@using System.Globalization
+@using MyPlanner.Domain.Personal
+@implements IDisposable
+@inherits PlannerPage
+@inject FocusService Focus
+@inject TaskService Planner
+@inject RecordService Records
+@inject TimeProvider Clock
 
 <header class="page-header">
     <h1>Таймер</h1>
 </header>
 
-<StateView Kind="StateKind.Empty" Title="Раздел запланирован" Message="Таймер и фокус-сессии ещё не реализованы." />
+@if (Error is not null)
+{
+    <p class="form__error" role="alert">@Error</p>
+}
+
+@if (!_loaded)
+{
+    <SkeletonBlock />
+}
+else if (_session is null)
+{
+    <div class="form">
+        <label class="field">
+            <span>Задача (необязательно)</span>
+            <select id="focus-task" @bind="_taskId">
+                <option value="">Без задачи</option>
+                @foreach (var task in _tasks)
+                {
+                    <option value="@task.Id">@task.Details.Title</option>
+                }
+            </select>
+        </label>
+        <label class="field">
+            <span>Категория активности</span>
+            <input id="focus-category" list="focus-categories" maxlength="@TaskDraft.MaxLabelLength" @bind="_category" />
+            <datalist id="focus-categories">
+                @foreach (var category in Categories)
+                {
+                    <option value="@category"></option>
+                }
+            </datalist>
+        </label>
+        <button type="button" class="button" data-action="pomodoro" @onclick="() => StartAsync(_preferences.WorkMinutes)">
+            Помодоро · @_preferences.WorkMinutes мин
+        </button>
+        <button type="button" class="button button--ghost" data-action="break" @onclick="StartBreakAsync">
+            Отдых · @_preferences.BreakMinutes мин
+        </button>
+        <button type="button" class="button button--ghost" data-action="stopwatch" @onclick="() => StartAsync(null)">Секундомер</button>
+    </div>
+}
+else
+{
+    var now = Clock.GetUtcNow();
+    var remaining = _session.Remaining(now);
+
+    <div class="card timer">
+        <p class="task__meta">@Status(remaining)@(_session.Category is { } label ? $" · {label}" : null)</p>
+        @if (_session.PlannedMinutes is { } planned && remaining is { } left)
+        {
+            <div class="ring">
+                <svg viewBox="0 0 120 120" aria-hidden="true">
+                    <circle class="ring__track" cx="60" cy="60" r="54" />
+                    <circle class="ring__value" cx="60" cy="60" r="54" pathLength="100" stroke-dasharray="100"
+                            stroke-dashoffset="@RingOffset(left, planned)" />
+                </svg>
+                <p class="timer__value ring__label" role="timer">@Format(left)</p>
+            </div>
+        }
+        else
+        {
+            <p class="timer__value" role="timer">@Format(_session.Elapsed(now))</p>
+        }
+        @if (_tasks.FirstOrDefault(t => t.Id == _session.TaskId) is { } current)
+        {
+            <p>@current.Details.Title</p>
+        }
+        <div class="task__actions">
+            @if (_session.IsPaused)
+            {
+                <button type="button" class="button" data-action="resume" @onclick="() => ApplyAsync(Focus.ResumeAsync(CancellationToken.None))">Продолжить</button>
+            }
+            else
+            {
+                <button type="button" class="button" data-action="pause" @onclick="() => ApplyAsync(Focus.PauseAsync(CancellationToken.None))">Пауза</button>
+            }
+            <button type="button" class="button button--ghost" data-action="stop" @onclick="() => ApplyAsync(Focus.StopAsync(CancellationToken.None))">Завершить</button>
+        </div>
+    </div>
+}
+
+@if (_loaded)
+{
+    <details class="card">
+        <summary>Интервалы</summary>
+        <form class="form" @onsubmit="SaveIntervalsAsync">
+            <div class="row">
+                <label class="field">
+                    <span>Работа, минут</span>
+                    <input id="work-minutes" type="number" min="1" max="480" @bind="_work" />
+                </label>
+                <label class="field">
+                    <span>Отдых, минут</span>
+                    <input id="break-minutes" type="number" min="1" max="120" @bind="_break" />
+                </label>
+            </div>
+            <button type="submit" class="button" data-action="save-intervals">Сохранить</button>
+        </form>
+    </details>
+
+    <details class="card">
+        <summary>Добавить время вручную</summary>
+        <form class="form" @onsubmit="AddManualAsync">
+            <label class="field">
+                <span>Минут</span>
+                <input id="manual-minutes" type="number" min="1" max="@Domain.Planning.FocusSession.MaxPlannedMinutes" @bind="_manual" />
+            </label>
+            <p class="task__meta">Используются задача и категория, выбранные выше.</p>
+            <button type="submit" class="button" data-action="add-manual">Добавить</button>
+        </form>
+    </details>
+
+    @if (_planned.Count > 0)
+    {
+        <section class="card" data-plan-actual>
+            <h2 class="card__title">План и факт по задачам</h2>
+            @foreach (var (title, plan, actual) in _planned)
+            {
+                <p>@title: @Ui.Duration(actual) из @Ui.Duration(plan)</p>
+                <ProgressBar Label="@title" Value="actual" Max="plan" />
+            }
+        </section>
+    }
+
+    <section class="card" data-history>
+        <h2 class="card__title">История</h2>
+        @if (_history.Count == 0)
+        {
+            <p class="task__meta">Завершённых сессий пока нет.</p>
+        }
+        <ul class="plain-list">
+            @foreach (var item in _history.Take(20))
+            {
+                <li class="task__meta" @key="item.Id">
+                    @Ui.Local(item.StartedAtUtc).ToString("dd.MM HH:mm", CultureInfo.InvariantCulture)
+                    · @Ui.Duration((int)item.Elapsed(Clock.GetUtcNow()).TotalMinutes)
+                    @(item.Category is null ? null : $" · {item.Category}")
+                    @(_tasks.FirstOrDefault(t => t.Id == item.TaskId) is { } task ? $" · {task.Details.Title}" : null)
+                </li>
+            }
+        </ul>
+    </section>
+}
+
+@code {
+    private static readonly string[] Categories = ["Работа", "Учёба", "Спорт", "Дом", Domain.Planning.FocusSession.BreakCategory];
+
+    private Domain.Planning.FocusSession? _session;
+    private IReadOnlyList<PlanTask> _tasks = [];
+    private IReadOnlyList<Domain.Planning.FocusSession> _history = [];
+    private IReadOnlyList<(string Title, int Plan, int Actual)> _planned = [];
+    private Preferences _preferences = new();
+    private string _taskId = string.Empty;
+    private string _category = string.Empty;
+    private int _work = 25;
+    private int _break = 5;
+    private int _manual = 30;
+    private bool _loaded;
+    private ITimer? _ticker;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _tasks = OrEmpty(await Planner.GetAllAsync(CancellationToken.None)).Where(t => !t.IsDeleted).ToArray();
+
+        var preferences = await Records.GetPreferencesAsync(CancellationToken.None);
+        if (preferences.IsSuccess)
+        {
+            _preferences = preferences.Value;
+            _work = _preferences.WorkMinutes;
+            _break = _preferences.BreakMinutes;
+        }
+
+        var active = await Focus.GetActiveAsync(CancellationToken.None);
+        if (Report(active))
+        {
+            _session = active.Value;
+        }
+
+        await LoadHistoryAsync();
+        _loaded = true;
+
+        // Тик только перерисовывает экран; время всегда вычисляется по сохранённым отметкам.
+        _ticker = Clock.CreateTimer(
+            _ => InvokeAsync(StateHasChanged),
+            null,
+            TimeSpan.FromSeconds(1),
+            TimeSpan.FromSeconds(1));
+    }
+
+    public void Dispose() => _ticker?.Dispose();
+
+    private async Task LoadHistoryAsync()
+    {
+        var all = OrEmpty(await Focus.GetHistoryAsync(CancellationToken.None));
+        _history = all.Where(s => !s.IsActive).ToArray();
+        var now = Clock.GetUtcNow();
+        _planned = _tasks
+            .Where(t => t.Details.EstimateMinutes is not null && all.Any(s => s.TaskId == t.Id))
+            .Select(t => (
+                t.Details.Title,
+                t.Details.EstimateMinutes!.Value,
+                (int)all.Where(s => s.TaskId == t.Id).Sum(s => s.Elapsed(now).TotalMinutes)))
+            .Take(10)
+            .ToArray();
+    }
+
+    private Guid? SelectedTask => Guid.TryParse(_taskId, out var id) ? id : null;
+
+    private Task StartAsync(int? plannedMinutes) =>
+        ApplyAsync(Focus.StartAsync(SelectedTask, plannedMinutes, _category, CancellationToken.None));
+
+    private Task StartBreakAsync() => ApplyAsync(
+        Focus.StartAsync(null, _preferences.BreakMinutes, Domain.Planning.FocusSession.BreakCategory, CancellationToken.None));
+
+    private async Task ApplyAsync(Task<Result<Domain.Planning.FocusSession>> operation)
+    {
+        var result = await operation;
+        if (Report(result))
+        {
+            _session = result.Value.IsActive ? result.Value : null;
+            await LoadHistoryAsync();
+        }
+    }
+
+    private async Task AddManualAsync()
+    {
+        var added = await Focus.AddManualAsync(SelectedTask, _category, _manual, CancellationToken.None);
+        if (Report(added))
+        {
+            await LoadHistoryAsync();
+        }
+    }
+
+    private async Task SaveIntervalsAsync()
+    {
+        var current = await Records.GetPreferencesAsync(CancellationToken.None);
+        if (!Report(current))
+        {
+            return;
+        }
+
+        var changed = (current.Value with { WorkMinutes = _work, BreakMinutes = _break }).Validate();
+        if (Report(changed) && Report(await Records.SaveAsync(changed.Value, CancellationToken.None)))
+        {
+            _preferences = changed.Value;
+        }
+    }
+
+    private static string RingOffset(TimeSpan left, int plannedMinutes) =>
+        (100 - Math.Clamp(left.TotalMinutes / plannedMinutes * 100, 0, 100)).ToString("0.##", CultureInfo.InvariantCulture);
+
+    private string Status(TimeSpan? remaining)
+    {
+        if (_session!.IsPaused)
+        {
+            return "Пауза";
+        }
+
+        if (remaining is null)
+        {
+            return "Прошло";
+        }
+
+        return remaining == TimeSpan.Zero ? "Время вышло" : "Осталось";
+    }
+
+    private static string Format(TimeSpan value) =>
+        value.TotalHours >= 1
+            ? string.Create(CultureInfo.InvariantCulture, $"{(int)value.TotalHours}:{value.Minutes:00}:{value.Seconds:00}")
+            : string.Create(CultureInfo.InvariantCulture, $"{value.Minutes:00}:{value.Seconds:00}");
+}

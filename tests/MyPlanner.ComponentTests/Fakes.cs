@@ -43,3 +43,19 @@ internal sealed class FakePinHasher : IPinHasher
 
     public bool Verify(string pin, string storedHash) => storedHash == Hash(pin);
 }
+
+/// <summary>Сеть недоступна: страницы должны показывать пустое состояние, а не падать.</summary>
+internal sealed class OfflineApiClient : MyPlanner.Application.Integration.IJsonApiClient
+{
+    public Task<MyPlanner.Domain.Common.Result<string>> GetAsync(Uri uri, CancellationToken cancellationToken) =>
+        Task.FromResult(MyPlanner.Domain.Common.Result.Fail<string>(new MyPlanner.Domain.Common.DomainError("network.offline", "Нет сети.")));
+}
+
+internal sealed class EmptyApiCache : MyPlanner.Application.Integration.IApiResponseCache
+{
+    public Task<MyPlanner.Domain.Common.Result<MyPlanner.Application.Integration.CachedResponse?>> GetAsync(string key, CancellationToken cancellationToken) =>
+        Task.FromResult(MyPlanner.Domain.Common.Result.Ok<MyPlanner.Application.Integration.CachedResponse?>(null));
+
+    public Task<MyPlanner.Domain.Common.Result> SaveAsync(string key, MyPlanner.Application.Integration.CachedResponse response, CancellationToken cancellationToken) =>
+        Task.FromResult(MyPlanner.Domain.Common.Result.Ok());
+}

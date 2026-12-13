@@ -1,0 +1,100 @@
+@page "/finance/report"
+@using System.Globalization
+@using System.Text
+@using MyPlanner.Domain.Finance
+@inherits FinancePageBase
+@inject IServiceProvider Services
+
+<header class="page-header">
+    <h1>Финансовый отчёт</h1>
+</header>
+
+<FinanceNav />
+
+@if (Error is not null)
+{
+    <p class="form__error" role="alert">@Error</p>
+}
+
+@if (Book is { } book)
+{
+    var summary = book.Summary(_from, _to);
+
+    <div class="row">
+        <label class="field">
+            <span>С</span>
+            <input type="date" @bind="_from" />
+        </label>
+        <label class="field">
+            <span>По</span>
+            <input type="date" @bind="_to" />
+        </label>
+    </div>
+
+    <section class="card" data-report>
+        <p>Доходы: @Amount(summary.Income)</p>
+        <p>Расходы: @Amount(summary.Expense)</p>
+        <p class="task__title">Разница: @Amount(summary.Net)</p>
+        <p class="task__meta">Переводы между своими счетами, получение займов и возврат долгов в доходы и расходы не входят.</p>
+    </section>
+
+    <h2>Расходы по категориям</h2>
+    @if (summary.ExpenseByCategory.Count == 0)
+    {
+        <StateView Kind="StateKind.Empty" Title="За период расходов нет" />
+    }
+    <ul class="tasks">
+        @foreach (var total in summary.ExpenseByCategory)
+        {
+            var percent = (int)(total.Amount * 100m / summary.Expense);
+            <li class="card task">
+                <p class="task__title">@total.Name: @Amount(total.Amount) (@percent%)</p>
+                <ProgressBar Label="@total.Name" Value="percent" Max="100" />
+            </li>
+        }
+    </ul>
+
+    <button type="button" class="button" data-action="export" @onclick="ExportAsync">Экспортировать в CSV</button>
+    <p class="task__meta">Файл не зашифрован и содержит все суммы за выбранный период.</p>
+    @if (_message is not null)
+    {
+        <p class="notice" role="status">@_message</p>
+    }
+}
+
+@code {
+    private DateOnly _from;
+    private DateOnly _to;
+    private string? _message;
+
+    protected override Task OnInitializedAsync()
+    {
+        var today = Today;
+        _from = new DateOnly(today.Year, today.Month, 1);
+        _to = today;
+        return ReloadAsync();
+    }
+
+    private async Task ExportAsync()
+    {
+        _message = null;
+        if (Book is not { } book)
+        {
+            return;
+        }
+
+        if (Services.GetService(typeof(IFileTransfer)) is not IFileTransfer files)
+        {
+            Error = "Сохранение файлов на этом устройстве недоступно.";
+            return;
+        }
+
+        // BOM нужен, чтобы табличные редакторы правильно читали кириллицу.
+        byte[] content = [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(FinanceCsv.Write(book, _from, _to))];
+        var name = string.Create(CultureInfo.InvariantCulture, $"myplanner-finance-{_from:yyyyMMdd}-{_to:yyyyMMdd}.csv");
+        if (Report(await files.SaveAsync(name, "text/csv", content, CancellationToken.None)))
+        {
+            _message = "Файл подготовлен.";
+        }
+    }
+}

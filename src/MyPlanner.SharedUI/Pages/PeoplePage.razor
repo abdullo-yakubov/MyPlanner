@@ -1,0 +1,126 @@
+@page "/people"
+@using MyPlanner.Application.Notifications
+@using MyPlanner.Domain.People
+@inherits PlannerPage
+@inject RecordService Records
+@inject TaskService Planner
+@inject ReminderService Reminders
+
+<header class="page-header">
+    <h1>Люди и даты</h1>
+</header>
+
+@if (Error is not null)
+{
+    <p class="form__error" role="alert">@Error</p>
+}
+
+@if (_people.Count == 0)
+{
+    <StateView Kind="StateKind.Empty" Title="Пока никого нет" Message="Добавьте близких, чтобы не пропустить их дни рождения." />
+}
+
+<ul class="tasks">
+    @foreach (var person in _people.OrderBy(p => p.Next(Planner.Today)))
+    {
+        var next = person.Next(Planner.Today);
+        <li class="card task" @key="person.Id" data-person>
+            <p class="task__title">@person.Name</p>
+            <p class="task__meta">
+                @RelationName(person.Relation) · @next.ToString("d MMMM", Ui.Russian) · @When(next)
+                @(person.TurningAge(Planner.Today) is { } age ? $" · исполнится {age}" : null)
+            </p>
+            <div class="task__actions">
+                <button type="button" class="button button--ghost" @onclick="() => DeleteAsync(person.Id)">
+                    @(_confirmDelete == person.Id ? "Точно удалить?" : "Удалить")
+                </button>
+            </div>
+        </li>
+    }
+</ul>
+
+<form class="form card" @onsubmit="AddAsync">
+    <h2 class="card__title">Добавить человека</h2>
+    <label class="field"><span>Имя</span><input id="person-name" maxlength="@Person.MaxNameLength" @bind="_name" /></label>
+    <label class="field">
+        <span>Кто это</span>
+        <select @bind="_relation">
+            @foreach (var relation in Enum.GetValues<Relation>())
+            {
+                <option value="@relation">@RelationName(relation)</option>
+            }
+        </select>
+    </label>
+    <label class="field"><span>День</span><input type="number" id="person-day" min="1" max="31" @bind="_day" /></label>
+    <label class="field">
+        <span>Месяц</span>
+        <select id="person-month" @bind="_month">
+            @for (var m = 1; m <= 12; m++)
+            {
+                <option value="@m">@Ui.Russian.DateTimeFormat.GetMonthName(m)</option>
+            }
+        </select>
+    </label>
+    <label class="field"><span>Год рождения (необязательно)</span><input type="number" min="1900" max="2200" @bind="_year" /></label>
+    <label class="field"><span>Напомнить заранее, дней</span><input type="number" min="0" max="@Person.MaxReminderDays" @bind="_remindDays" /></label>
+    <button type="submit" class="button">Добавить</button>
+    <p class="task__meta">Дата повторяется ежегодно. 29 февраля в невисокосный год отмечается 28 февраля.</p>
+</form>
+
+@code {
+    private IReadOnlyList<Person> _people = [];
+    private Guid? _confirmDelete;
+    private string _name = string.Empty;
+    private Relation _relation;
+    private int _day = 1;
+    private int _month = 1;
+    private int? _year;
+    private int _remindDays = 1;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync() => _people = OrEmpty(await Records.ListAsync<Person>(CancellationToken.None));
+
+    private async Task AddAsync()
+    {
+        var created = Person.Create(_name, _relation, _month, _day, _year, _remindDays);
+        if (Report(created) && Report(await Records.SaveAsync(created.Value, CancellationToken.None)))
+        {
+            _name = string.Empty;
+            _year = null;
+            await LoadAsync();
+            await Reminders.RescheduleAsync(CancellationToken.None);
+        }
+    }
+
+    private async Task DeleteAsync(Guid id)
+    {
+        if (_confirmDelete != id)
+        {
+            _confirmDelete = id;
+            return;
+        }
+
+        _confirmDelete = null;
+        if (Report(await Records.DeleteAsync<Person>(id, CancellationToken.None)))
+        {
+            await LoadAsync();
+            await Reminders.RescheduleAsync(CancellationToken.None);
+        }
+    }
+
+    private string When(DateOnly date) => (date.DayNumber - Planner.Today.DayNumber) switch
+    {
+        0 => "сегодня",
+        1 => "завтра",
+        var days => FormattableString.Invariant($"через {days} дн."),
+    };
+
+    private static string RelationName(Relation relation) => relation switch
+    {
+        Relation.Family => "Семья",
+        Relation.Friend => "Друг",
+        Relation.Colleague => "Коллега",
+        _ => "Другое",
+    };
+}

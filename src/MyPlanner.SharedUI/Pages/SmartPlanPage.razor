@@ -1,0 +1,281 @@
+@page "/smart-plan"
+@using MyPlanner.Application.Integration
+@using MyPlanner.Domain.Scheduling
+@using MyPlanner.Domain.SmartPlanning
+@using MyPlanner.Domain.Study
+@using MyPlanner.Domain.Time
+@inherits PlannerPage
+@inject RecordService Records
+@inject TaskService Tasks
+@inject ConnectedService Connected
+@inject TimeProvider Clock
+
+<header class="page-header">
+    <h1>План дня</h1>
+</header>
+
+<p class="notice">
+    Приложение только предлагает. Ничего не переносится и не удаляется: в календарь попадают лишь блоки, которые вы подтвердите.
+</p>
+
+<nav class="chips" aria-label="День">
+    <button type="button" class="chip" aria-pressed="@(_offset == 0 ? "true" : "false")" @onclick="() => SelectAsync(0)">Сегодня</button>
+    <button type="button" class="chip" aria-pressed="@(_offset == 1 ? "true" : "false")" @onclick="() => SelectAsync(1)">Завтра</button>
+</nav>
+
+@if (Error is not null)
+{
+    <p class="form__error" role="alert">@Error</p>
+}
+
+@if (_notice is not null)
+{
+    <p class="notice" role="status">@_notice</p>
+}
+
+@if (_proposal is { } proposal)
+{
+    <Card>
+        <p class="card__title">@Ui.Date(Date) · свободно @Ui.Duration(proposal.FreeMinutes)</p>
+        @foreach (var warning in proposal.Warnings)
+        {
+            <p class="notice" role="alert">@warning</p>
+        }
+
+        @if (proposal.Blocks.Count == 0)
+        {
+            <p class="task__meta">Нет задач, которые можно разместить. Добавьте задачи или оценки длительности.</p>
+        }
+
+        <ul class="tasks">
+            @foreach (var block in proposal.Blocks)
+            {
+                var id = block.TaskId;
+                <li class="task">
+                    <label class="row">
+                        <input type="checkbox" checked="@_accepted.Contains(id)" @onchange="e => Toggle(id, e)" />
+                        <span>
+                            <span class="task__title">@block.Title</span>
+                            <span class="task__meta">@Ui.Time(block.Start)–@Ui.Time(block.End) · @block.Reason</span>
+                        </span>
+                    </label>
+                </li>
+            }
+        </ul>
+
+        <button type="button" class="button" disabled="@(_accepted.Count == 0)" @onclick="ConfirmAsync">
+            Добавить выбранные в календарь (@_accepted.Count)
+        </button>
+        <p class="task__meta">Блоки создаются как временные блоки календаря; удалить их можно там же.</p>
+    </Card>
+
+    @if (proposal.Unplaced.Count > 0)
+    {
+        <Card>
+            <p class="card__title">Не поместилось</p>
+            <ul>
+                @foreach (var item in proposal.Unplaced)
+                {
+                    <li>@item.Title — @item.Reason</li>
+                }
+            </ul>
+        </Card>
+    }
+}
+
+<Card>
+    <p class="card__title">Настройки</p>
+    <div class="form">
+        <label class="field"><span>Начало дня</span><input type="time" @bind="_dayStart" @bind:format="HH:mm" /></label>
+        <label class="field"><span>Конец дня</span><input type="time" @bind="_dayEnd" @bind:format="HH:mm" /></label>
+        <label class="field"><span>Пауза между блоками, минут</span><input type="number" min="0" max="120" @bind="_break" /></label>
+        <label class="field"><span>Не планировать после начала намаза, минут</span><input type="number" min="0" max="120" @bind="_prayerBuffer" /></label>
+        <label class="field"><span>Длительность задачи без оценки, минут</span><input type="number" min="5" max="480" @bind="_defaultEstimate" /></label>
+    </div>
+
+    <p class="card__title">Периоды отдыха</p>
+    <ul class="rows">
+        @foreach (var rest in _rests)
+        {
+            var current = rest;
+            <li class="row">
+                <span>@rest.Title · @Ui.Time(rest.Start), @Ui.Duration(rest.Minutes)</span>
+                <button type="button" class="button button--ghost" @onclick="() => _rests.Remove(current)">Убрать</button>
+            </li>
+        }
+    </ul>
+    <div class="form">
+        <label class="field"><span>Название</span><input type="text" maxlength="50" @bind="_restTitle" /></label>
+        <label class="field"><span>Начало</span><input type="time" @bind="_restStart" @bind:format="HH:mm" /></label>
+        <label class="field"><span>Минут</span><input type="number" min="5" max="480" @bind="_restMinutes" /></label>
+        <button type="button" class="button button--ghost" @onclick="AddRest">Добавить период</button>
+    </div>
+    <button type="button" class="button" @onclick="SaveSettingsAsync">Сохранить и пересчитать</button>
+    <p class="task__meta">Учитываются события и пары, время намаза, отдых и подготовка ко сну.</p>
+</Card>
+
+@code {
+    private readonly HashSet<Guid> _accepted = [];
+    private readonly List<RestPeriod> _rests = [];
+    private PlanProposal? _proposal;
+    private PlannerSettings _settings = new();
+    private string? _notice;
+    private int _offset;
+    private TimeOnly _dayStart = new(8, 0);
+    private TimeOnly _dayEnd = new(22, 0);
+    private int _break = 10;
+    private int _prayerBuffer = 25;
+    private int _defaultEstimate = 30;
+    private string _restTitle = string.Empty;
+    private TimeOnly _restStart = new(13, 0);
+    private int _restMinutes = 60;
+
+    private DateOnly Date => DateOnly.FromDateTime(Ui.LocalNow(Clock)).AddDays(_offset);
+
+    protected override async Task OnInitializedAsync()
+    {
+        var settings = OrEmpty(await Records.ListAsync<PlannerSettings>(CancellationToken.None));
+        _settings = settings.Count > 0 ? settings[0] : new PlannerSettings();
+        ApplySettingsToForm();
+        await BuildAsync();
+    }
+
+    private void ApplySettingsToForm()
+    {
+        (_dayStart, _dayEnd, _break, _prayerBuffer, _defaultEstimate) =
+            (_settings.DayStart, _settings.DayEnd, _settings.BreakMinutes, _settings.PrayerBufferMinutes, _settings.DefaultEstimateMinutes);
+        _rests.Clear();
+        _rests.AddRange(_settings.RestPeriods);
+    }
+
+    private async Task SelectAsync(int offset)
+    {
+        _offset = offset;
+        _notice = null;
+        await BuildAsync();
+    }
+
+    private void Toggle(Guid id, ChangeEventArgs e)
+    {
+        if (e.Value is true)
+        {
+            _accepted.Add(id);
+        }
+        else
+        {
+            _accepted.Remove(id);
+        }
+    }
+
+    private void AddRest()
+    {
+        var title = _restTitle.Trim();
+        if (title.Length == 0 || _restMinutes is < 5 or > 480)
+        {
+            Error = "Период отдыха: название и длительность 5–480 минут.";
+            return;
+        }
+
+        Error = null;
+        _rests.Add(new RestPeriod(title, _restStart, _restMinutes));
+        _restTitle = string.Empty;
+    }
+
+    private async Task SaveSettingsAsync()
+    {
+        var validated = (_settings with
+        {
+            DayStart = _dayStart,
+            DayEnd = _dayEnd,
+            BreakMinutes = _break,
+            PrayerBufferMinutes = _prayerBuffer,
+            DefaultEstimateMinutes = _defaultEstimate,
+            RestPeriods = _rests.ToArray(),
+        }).Validate();
+        if (Report(validated) && Report(await Records.SaveAsync(validated.Value, CancellationToken.None)))
+        {
+            _settings = validated.Value;
+            await BuildAsync();
+        }
+    }
+
+    private async Task BuildAsync()
+    {
+        var date = Date;
+        var tasks = OrEmpty(await Tasks.GetAllAsync(CancellationToken.None));
+        var events = OrEmpty(await Records.ListAsync<CalendarEvent>(CancellationToken.None));
+        var semesters = OrEmpty(await Records.ListAsync<Semester>(CancellationToken.None));
+        var subjects = OrEmpty(await Records.ListAsync<Subject>(CancellationToken.None));
+        var slots = OrEmpty(await Records.ListAsync<ClassSlot>(CancellationToken.None));
+        var changes = OrEmpty(await Records.ListAsync<ClassChange>(CancellationToken.None));
+        var preferences = await Records.GetPreferencesAsync(CancellationToken.None);
+        if (!Report(preferences))
+        {
+            return;
+        }
+
+        var busy = new List<Occurrence>(Schedule.Occurrences(events, date, date));
+        foreach (var lesson in Timetable.On(date, semesters, subjects, slots, changes).Where(c => !c.IsCancelled))
+        {
+            busy.Add(new Occurrence(lesson.SlotId, lesson.Subject, date.ToDateTime(lesson.Start), date.ToDateTime(lesson.End)));
+        }
+
+        // Если расписание намаза недоступно, план строится без него и пользователь об этом знает.
+        var prayers = await Connected.GetPrayerDaysAsync(date, 1, false, CancellationToken.None);
+        if (prayers.IsSuccess)
+        {
+            foreach (var prayer in prayers.Value.Value.SelectMany(d => d.Timeline))
+            {
+                var start = TimeZoneInfo.ConvertTime(prayer.At, AppTimeZone.Zone).DateTime;
+                busy.Add(new Occurrence(Guid.Empty, "Намаз", start, start.AddMinutes(_settings.PrayerBufferMinutes)));
+            }
+        }
+        else
+        {
+            _notice = "Время намаза недоступно, план построен без него.";
+        }
+
+        var planned = events.Where(e => e.TaskId is not null && e.Start.Date == date.ToDateTime(TimeOnly.MinValue)).Select(e => e.TaskId!.Value).ToHashSet();
+        var now = Ui.LocalNow(Clock);
+        var notBefore = _offset == 0
+            ? new DateTime(now.Year, now.Month, now.Day, now.Hour, now.Minute - (now.Minute % 5), 0, DateTimeKind.Unspecified).AddMinutes(5)
+            : date.ToDateTime(TimeOnly.MinValue);
+
+        _proposal = SmartPlanner.Propose(new PlannerInput(
+            date, notBefore, tasks, busy, planned, preferences.Value.Bedtime, preferences.Value.WindDownMinutes, _settings));
+        _accepted.Clear();
+        foreach (var block in _proposal.Blocks)
+        {
+            _accepted.Add(block.TaskId);
+        }
+    }
+
+    private async Task ConfirmAsync()
+    {
+        if (_proposal is null)
+        {
+            return;
+        }
+
+        var date = Date;
+        var events = _proposal.Blocks
+            .Where(b => _accepted.Contains(b.TaskId))
+            .Select(b => new CalendarEvent
+            {
+                // Один и тот же блок на одну дату не создаётся дважды.
+                Id = StableId.From(FormattableString.Invariant($"smart-plan:{b.TaskId:N}:{date.DayNumber}")),
+                Title = b.Title,
+                Start = b.Start,
+                End = b.End,
+                TaskId = b.TaskId,
+                IsTimeBlock = true,
+            })
+            .ToArray();
+
+        if (Report(await Records.SaveManyAsync<CalendarEvent>(events, CancellationToken.None)))
+        {
+            _notice = $"Добавлено блоков: {events.Length}.";
+            await BuildAsync();
+        }
+    }
+}

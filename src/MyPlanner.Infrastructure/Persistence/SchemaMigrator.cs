@@ -9,7 +9,7 @@ namespace MyPlanner.Infrastructure.Persistence;
 /// </summary>
 public sealed partial class SchemaMigrator(IDbContextFactory<AppDbContext> contextFactory, ILogger<SchemaMigrator> logger)
 {
-    public const int CurrentSchemaVersion = 2;
+    public const int CurrentSchemaVersion = 4;
 
     private static readonly SchemaStep[] Steps =
     [
@@ -34,6 +34,34 @@ public sealed partial class SchemaMigrator(IDbContextFactory<AppDbContext> conte
                 body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 2097152),
                 fetched_at_utc TEXT NOT NULL
             );
+            """),
+        new(3, "Задачи и сессии фокуса", """
+            CREATE TABLE planning_tasks (
+                id TEXT NOT NULL PRIMARY KEY,
+                document TEXT NOT NULL CHECK (length(document) > 0),
+                updated_at_utc TEXT NOT NULL
+            );
+            CREATE TABLE focus_sessions (
+                id TEXT NOT NULL PRIMARY KEY,
+                task_id TEXT NULL,
+                planned_minutes INTEGER NULL CHECK (planned_minutes BETWEEN 1 AND 480),
+                started_at_utc TEXT NOT NULL,
+                paused_at_utc TEXT NULL,
+                paused_seconds INTEGER NOT NULL CHECK (paused_seconds >= 0),
+                ended_at_utc TEXT NULL
+            );
+            CREATE UNIQUE INDEX ux_focus_sessions_active
+                ON focus_sessions ((ended_at_utc IS NULL)) WHERE ended_at_utc IS NULL;
+            """),
+        new(4, "Календарь, цели, привычки, заметки, сон и категории времени", """
+            CREATE TABLE documents (
+                kind TEXT NOT NULL CHECK (length(kind) BETWEEN 1 AND 40),
+                id TEXT NOT NULL,
+                document TEXT NOT NULL CHECK (length(document) > 0),
+                updated_at_utc TEXT NOT NULL,
+                PRIMARY KEY (kind, id)
+            );
+            ALTER TABLE focus_sessions ADD COLUMN category TEXT NULL;
             """),
     ];
 

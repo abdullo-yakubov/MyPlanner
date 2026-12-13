@@ -1,0 +1,217 @@
+@page "/dhikr"
+@using MyPlanner.Application.Device
+@using MyPlanner.Domain.Worship
+@inherits PlannerPage
+@implements IDisposable
+@inject RecordService Records
+@inject TaskService Planner
+@inject IDeviceFeatures Device
+@inject IJSRuntime Js
+
+<header class="page-header">
+    <h1>Зикр</h1>
+</header>
+
+@if (Error is not null)
+{
+    <p class="form__error" role="alert">@Error</p>
+}
+
+<div class="chips" role="group" aria-label="Выбор зикра">
+    @foreach (var counter in _counters)
+    {
+        <button type="button" class="chip" @key="counter.Id" aria-pressed="@(counter.Id == _selectedId ? "true" : "false")"
+                @onclick="() => Select(counter.Id)">@counter.Title</button>
+    }
+</div>
+
+@if (Selected is { } active)
+{
+    var count = active.CountOn(Planner.Today);
+
+    <section class="card dhikr">
+        <h2 class="card__title">@active.Title</h2>
+        <button type="button" class="dhikr__tap" aria-label="@($"Добавить. Сейчас {count} из {active.Goal}")" @onclick="TapAsync">
+            <span data-count>@count</span>
+            <small>из @active.Goal</small>
+        </button>
+        <ProgressBar Label="Прогресс к цели" Value="count" Max="active.Goal" />
+        @if (count >= active.Goal)
+        {
+            <p role="status">Цель на сегодня достигнута.</p>
+        }
+        <div class="task__actions">
+            <button type="button" class="button button--ghost" disabled="@(count == 0)" @onclick="UndoAsync">Отменить нажатие</button>
+            <button type="button" class="button button--ghost" disabled="@(count == 0)" @onclick="ResetAsync">
+                @(_confirmReset ? "Точно сбросить?" : "Сбросить за сегодня")
+            </button>
+        </div>
+        <label class="field field--inline">
+            <span>Цель</span>
+            <input type="number" id="dhikr-goal" min="1" max="@DhikrCounter.MaxGoal" value="@active.Goal" @onchange="ChangeGoalAsync" />
+        </label>
+        @if (Device.SupportsKeepScreenOn)
+        {
+            <label class="field field--inline">
+                <input type="checkbox" checked="@_keepScreenOn" @onchange="ToggleScreen" />
+                <span>Не выключать экран на этой странице</span>
+            </label>
+        }
+        @if (!IsStandard(active.Id))
+        {
+            <button type="button" class="button button--ghost" @onclick="DeleteAsync">
+                @(_confirmDelete ? "Удалить вместе с историей?" : "Удалить свой зикр")
+            </button>
+        }
+    </section>
+
+    <Card Title="История">
+        @if (active.History.Count == 0)
+        {
+            <p class="task__meta">Записей пока нет.</p>
+        }
+        <ul class="rows">
+            @foreach (var (date, value) in active.History.OrderByDescending(h => h.Key).Take(14))
+            {
+                <li class="row" @key="date"><span>@Ui.Date(date)</span><strong>@value</strong></li>
+            }
+        </ul>
+    </Card>
+}
+
+<form class="form card" @onsubmit="CreateAsync">
+    <h2 class="card__title">Свой зикр</h2>
+    <label class="field">
+        <span>Название</span>
+        <input id="dhikr-title" maxlength="@DhikrCounter.MaxTitleLength" @bind="_title" />
+    </label>
+    <label class="field">
+        <span>Цель</span>
+        <input type="number" min="1" max="@DhikrCounter.MaxGoal" @bind="_goal" />
+    </label>
+    <button type="submit" class="button">Добавить</button>
+</form>
+
+@code {
+    // Быстрые нажатия сохраняются строго по очереди, иначе часть из них потерялась бы.
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
+    private IReadOnlyList<DhikrCounter> _counters = [];
+    private Guid _selectedId = DhikrCounter.Standard[0].Id;
+    private string _title = string.Empty;
+    private int _goal = 33;
+    private bool _keepScreenOn;
+    private bool _confirmReset;
+    private bool _confirmDelete;
+
+    private DhikrCounter? Selected => _counters.FirstOrDefault(c => c.Id == _selectedId);
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    public void Dispose()
+    {
+        if (_keepScreenOn)
+        {
+            Device.SetKeepScreenOn(false);
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        var saved = OrEmpty(await Records.ListAsync<DhikrCounter>(CancellationToken.None));
+        var byId = saved.ToDictionary(c => c.Id);
+        _counters =
+        [
+            .. DhikrCounter.Standard.Select(c => byId.GetValueOrDefault(c.Id) ?? c),
+            .. saved.Where(c => !IsStandard(c.Id)).OrderBy(c => c.Title, StringComparer.CurrentCulture),
+        ];
+    }
+
+    private void Select(Guid id)
+    {
+        _selectedId = id;
+        _confirmReset = false;
+        _confirmDelete = false;
+    }
+
+    private async Task TapAsync()
+    {
+        _confirmReset = false;
+        var today = Planner.Today;
+        await ChangeAsync(c => Result.Ok(c.Tap(today)));
+        var reached = Selected is { } c && c.CountOn(today) == c.Goal;
+        await Ui.VibrateAsync(Js, reached ? 200 : 20);
+    }
+
+    private Task UndoAsync() => ChangeAsync(c => Result.Ok(c.Undo(Planner.Today)));
+
+    private async Task ResetAsync()
+    {
+        if (!_confirmReset)
+        {
+            _confirmReset = true;
+            return;
+        }
+
+        _confirmReset = false;
+        await ChangeAsync(c => Result.Ok(c.Reset(Planner.Today)));
+    }
+
+    private Task ChangeGoalAsync(ChangeEventArgs args) =>
+        int.TryParse(args.Value as string, out var goal) ? ChangeAsync(c => c.WithGoal(goal)) : Task.CompletedTask;
+
+    private async Task ChangeAsync(Func<DhikrCounter, Result<DhikrCounter>> change)
+    {
+        if (Selected is not { } counter)
+        {
+            return;
+        }
+
+        await _gate.WaitAsync();
+        try
+        {
+            if (Report(await Records.ChangeAsync(counter.Id, change, CancellationToken.None, () => counter)))
+            {
+                await LoadAsync();
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private void ToggleScreen(ChangeEventArgs args)
+    {
+        _keepScreenOn = args.Value is true;
+        Device.SetKeepScreenOn(_keepScreenOn);
+    }
+
+    private async Task CreateAsync()
+    {
+        var created = DhikrCounter.Create(_title, _goal);
+        if (Report(created) && Report(await Records.SaveAsync(created.Value, CancellationToken.None)))
+        {
+            _title = string.Empty;
+            await LoadAsync();
+            Select(created.Value.Id);
+        }
+    }
+
+    private async Task DeleteAsync()
+    {
+        if (!_confirmDelete)
+        {
+            _confirmDelete = true;
+            return;
+        }
+
+        if (Report(await Records.DeleteAsync<DhikrCounter>(_selectedId, CancellationToken.None)))
+        {
+            Select(DhikrCounter.Standard[0].Id);
+            await LoadAsync();
+        }
+    }
+
+    private static bool IsStandard(Guid id) => DhikrCounter.Standard.Any(c => c.Id == id);
+}

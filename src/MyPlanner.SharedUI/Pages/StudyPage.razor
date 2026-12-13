@@ -1,0 +1,567 @@
+@page "/study"
+@using System.Globalization
+@using MyPlanner.Application.Notifications
+@using MyPlanner.Domain.Study
+@inherits PlannerPage
+@inject RecordService Records
+@inject TaskService Planner
+@inject ReminderService Reminders
+
+<header class="page-header">
+    <h1>Учёба</h1>
+</header>
+
+<div class="chips" role="group" aria-label="Раздел учёбы">
+    @foreach (var (key, title) in Tabs)
+    {
+        <button type="button" class="chip" aria-pressed="@(_tab == key ? "true" : "false")" @onclick="() => _tab = key">@title</button>
+    }
+</div>
+
+@if (Error is not null)
+{
+    <p class="form__error" role="alert">@Error</p>
+}
+
+@if (_tab == Tab.Timetable)
+{
+    <section class="card">
+        <header class="card__header">
+            <button type="button" class="button button--ghost" aria-label="Предыдущий день" @onclick="() => _date = _date.AddDays(-1)">←</button>
+            <h2 class="card__title">@Ui.DayName(_date)@WeekLabel()</h2>
+            <button type="button" class="button button--ghost" aria-label="Следующий день" @onclick="() => _date = _date.AddDays(1)">→</button>
+        </header>
+        @{
+            var classes = Timetable.On(_date, _semesters, _subjects, _slots, _changes);
+        }
+        @if (classes.Count == 0)
+        {
+            <p class="task__meta">Пар нет.</p>
+        }
+        <ul class="tasks">
+            @foreach (var item in classes)
+            {
+                <li class="card task" @key="item.SlotId" data-class>
+                    <p class="task__title">@Ui.Time(item.Start)–@Ui.Time(item.End) · @item.Subject</p>
+                    <p class="task__meta">
+                        @string.Join(" · ", new[] { item.Room, item.Teacher, item.Note }.Where(v => !string.IsNullOrEmpty(v)))
+                        @(item.IsCancelled ? " · отменена" : item.IsChanged ? " · замена" : null)
+                    </p>
+                    <div class="task__actions">
+                        <button type="button" class="button button--ghost" @onclick="() => CancelClassAsync(item.SlotId)">Отменить на этот день</button>
+                        <button type="button" class="button button--ghost" @onclick="() => StartChange(item)">Замена</button>
+                        @if (item.IsChanged)
+                        {
+                            <button type="button" class="button button--ghost" @onclick="() => RestoreClassAsync(item.SlotId)">Как в расписании</button>
+                        }
+                        <button type="button" class="button button--ghost" @onclick="() => DeleteAsync<ClassSlot>(item.SlotId)">
+                            @DeleteLabel(item.SlotId, "Удалить из расписания")
+                        </button>
+                    </div>
+                </li>
+            }
+        </ul>
+    </section>
+
+    @if (_changingSlot is not null)
+    {
+        <form class="form card" @onsubmit="SaveChangeAsync">
+            <h2 class="card__title">Замена на @Ui.Date(_date)</h2>
+            <label class="field"><span>Новое время начала</span><input type="time" @bind="_changeStart" /></label>
+            <label class="field"><span>Аудитория</span><input maxlength="200" @bind="_changeRoom" /></label>
+            <label class="field"><span>Примечание</span><input maxlength="200" @bind="_changeNote" /></label>
+            <button type="submit" class="button">Сохранить замену</button>
+        </form>
+    }
+
+    @if (_subjects.Count == 0)
+    {
+        <StateView Kind="StateKind.Empty" Title="Сначала добавьте семестр и предметы" Message="Это делается на вкладке «Предметы»." />
+    }
+    else
+    {
+        <form class="form card" @onsubmit="AddSlotAsync">
+            <h2 class="card__title">Новая пара</h2>
+            <label class="field">
+                <span>Предмет</span>
+                <select id="slot-subject" @bind="_slotSubject">
+                    <option value="@Guid.Empty">— выберите —</option>
+                    @foreach (var subject in _subjects)
+                    {
+                        <option value="@subject.Id">@subject.Title</option>
+                    }
+                </select>
+            </label>
+            <label class="field">
+                <span>День недели</span>
+                <select @bind="_slotDay">
+                    @foreach (var (day, name) in WeekDays)
+                    {
+                        <option value="@day">@name</option>
+                    }
+                </select>
+            </label>
+            <label class="field"><span>Начало</span><input type="time" @bind="_slotStart" /></label>
+            <label class="field"><span>Конец</span><input type="time" @bind="_slotEnd" /></label>
+            <label class="field">
+                <span>Недели</span>
+                <select @bind="_slotWeek">
+                    <option value="@WeekKind.Every">Каждую</option>
+                    <option value="@WeekKind.Numerator">Числитель</option>
+                    <option value="@WeekKind.Denominator">Знаменатель</option>
+                </select>
+            </label>
+            <label class="field"><span>Аудитория</span><input maxlength="200" @bind="_slotRoom" /></label>
+            <button type="submit" class="button">Добавить пару</button>
+        </form>
+    }
+}
+else if (_tab == Tab.Deadlines)
+{
+    <form class="form card" @onsubmit="AddItemAsync">
+        <h2 class="card__title">Новый дедлайн</h2>
+        <label class="field">
+            <span>Тип</span>
+            <select @bind="_itemKind">
+                @foreach (var kind in Enum.GetValues<StudyItemKind>())
+                {
+                    <option value="@kind">@KindName(kind)</option>
+                }
+            </select>
+        </label>
+        <label class="field"><span>Название</span><input id="item-title" maxlength="200" @bind="_itemTitle" /></label>
+        <label class="field"><span>Срок</span><input type="date" @bind="_itemDue" /></label>
+        <label class="field">
+            <span>Предмет</span>
+            <select @bind="_itemSubject">
+                <option value="@Guid.Empty">без предмета</option>
+                @foreach (var subject in _subjects)
+                {
+                    <option value="@subject.Id">@subject.Title</option>
+                }
+            </select>
+        </label>
+        <button type="submit" class="button">Добавить</button>
+    </form>
+
+    <ul class="tasks">
+        @foreach (var item in _items.OrderBy(i => i.IsDone).ThenBy(i => i.Due))
+        {
+            <li class="card task" @key="item.Id" data-study-item>
+                <p class="task__title">@item.Title</p>
+                <p class="task__meta">
+                    @KindName(item.Kind) · @Ui.Date(item.Due)@(SubjectName(item.SubjectId))
+                    @(item.IsDone ? " · сдано" : item.Due < Planner.Today ? " · просрочено" : null)
+                </p>
+                <div class="task__actions">
+                    <button type="button" class="button button--ghost" @onclick="() => SaveAsync(item with { IsDone = !item.IsDone })">
+                        @(item.IsDone ? "Вернуть" : "Сдано")
+                    </button>
+                    <button type="button" class="button button--ghost" @onclick="() => DeleteAsync<StudyItem>(item.Id)">@DeleteLabel(item.Id, "Удалить")</button>
+                </div>
+            </li>
+        }
+    </ul>
+}
+else if (_tab == Tab.Subjects)
+{
+    <form class="form card" @onsubmit="AddSemesterAsync">
+        <h2 class="card__title">Новый семестр</h2>
+        <label class="field"><span>Название</span><input id="semester-title" maxlength="200" @bind="_semesterTitle" /></label>
+        <label class="field"><span>Начало</span><input type="date" @bind="_semesterStart" /></label>
+        <label class="field"><span>Конец</span><input type="date" @bind="_semesterEnd" /></label>
+        <label class="field field--inline">
+            <input type="checkbox" @bind="_semesterNumerator" />
+            <span>Первая неделя — числитель</span>
+        </label>
+        <button type="submit" class="button">Добавить семестр</button>
+    </form>
+
+    @foreach (var semester in _semesters.OrderByDescending(s => s.Start))
+    {
+        <Card Title="@semester.Title">
+            <p class="task__meta">@Ui.Date(semester.Start) — @Ui.Date(semester.End)</p>
+            <ul class="rows">
+                @foreach (var subject in _subjects.Where(s => s.SemesterId == semester.Id))
+                {
+                    <li class="row" @key="subject.Id" data-subject>
+                        <span>@subject.Title</span>
+                        <span class="task__meta">@subject.Teacher</span>
+                        <button type="button" class="button button--ghost" @onclick="() => DeleteAsync<Subject>(subject.Id)">@DeleteLabel(subject.Id, "Удалить")</button>
+                    </li>
+                }
+            </ul>
+            <button type="button" class="button button--ghost" @onclick="() => DeleteAsync<Semester>(semester.Id)">@DeleteLabel(semester.Id, "Удалить семестр")</button>
+        </Card>
+    }
+
+    @if (_semesters.Count > 0)
+    {
+        <form class="form card" @onsubmit="AddSubjectAsync">
+            <h2 class="card__title">Новый предмет</h2>
+            <label class="field">
+                <span>Семестр</span>
+                <select @bind="_subjectSemester">
+                    <option value="@Guid.Empty">— выберите —</option>
+                    @foreach (var semester in _semesters)
+                    {
+                        <option value="@semester.Id">@semester.Title</option>
+                    }
+                </select>
+            </label>
+            <label class="field"><span>Предмет</span><input id="subject-title" maxlength="200" @bind="_subjectTitle" /></label>
+            <label class="field"><span>Преподаватель</span><input maxlength="200" @bind="_subjectTeacher" /></label>
+            <button type="submit" class="button">Добавить предмет</button>
+        </form>
+    }
+}
+else if (_tab == Tab.Journal)
+{
+    var weekAgo = Planner.Today.AddDays(-6);
+    var week = _sessions.Where(s => s.Date >= weekAgo).ToArray();
+
+    <Card Title="Статистика за 7 дней">
+        <p data-week-total>Всего: @Ui.Duration(week.Sum(s => s.Minutes))</p>
+        <p>Программирование: @Ui.Duration(week.Where(s => s.IsProgramming).Sum(s => s.Minutes))</p>
+        <p>Открытых дедлайнов: @_items.Count(i => !i.IsDone)</p>
+        <p class="task__meta">За всё время: @Ui.Duration(_sessions.Sum(s => s.Minutes))</p>
+    </Card>
+
+    <form class="form card" @onsubmit="AddSessionAsync">
+        <h2 class="card__title">Запись о занятии</h2>
+        <label class="field"><span>Что изучали</span><input id="session-topic" maxlength="200" @bind="_sessionTopic" /></label>
+        <label class="field"><span>Минут</span><input type="number" min="1" max="@StudySession.MaxMinutes" @bind="_sessionMinutes" /></label>
+        <label class="field field--inline">
+            <input type="checkbox" @bind="_sessionProgramming" />
+            <span>Программирование</span>
+        </label>
+        <button type="submit" class="button">Записать</button>
+    </form>
+
+    <ul class="tasks">
+        @foreach (var session in _sessions.OrderByDescending(s => s.Date).Take(50))
+        {
+            <li class="card task" @key="session.Id" data-session>
+                <p class="task__title">@session.Topic</p>
+                <p class="task__meta">@Ui.Date(session.Date) · @Ui.Duration(session.Minutes)@(session.IsProgramming ? " · программирование" : null)</p>
+                <div class="task__actions">
+                    <button type="button" class="button button--ghost" @onclick="() => DeleteAsync<StudySession>(session.Id)">@DeleteLabel(session.Id, "Удалить")</button>
+                </div>
+            </li>
+        }
+    </ul>
+}
+else
+{
+    var due = _cards.Where(c => c.DueOn <= Planner.Today).OrderBy(c => c.DueOn).ToArray();
+
+    <Card Title="@($"К повторению сегодня: {due.Length}")">
+        @if (due.Length == 0)
+        {
+            <p class="task__meta">На сегодня всё повторено.</p>
+        }
+        else
+        {
+            var card = due[0];
+            <p class="task__title" data-card-front>@card.Front</p>
+            @if (_showAnswer)
+            {
+                <p data-card-back>@card.Back</p>
+                <div class="task__actions">
+                    <button type="button" class="button" @onclick="() => ReviewAsync(card, true)">Помню</button>
+                    <button type="button" class="button button--ghost" @onclick="() => ReviewAsync(card, false)">Не помню</button>
+                </div>
+            }
+            else
+            {
+                <button type="button" class="button" @onclick="() => _showAnswer = true">Показать ответ</button>
+            }
+        }
+    </Card>
+
+    <form class="form card" @onsubmit="AddCardAsync">
+        <h2 class="card__title">Новая карточка</h2>
+        <label class="field"><span>Вопрос</span><textarea id="card-front" maxlength="@Flashcard.MaxTextLength" @bind="_cardFront"></textarea></label>
+        <label class="field"><span>Ответ</span><textarea id="card-back" maxlength="@Flashcard.MaxTextLength" @bind="_cardBack"></textarea></label>
+        <button type="submit" class="button">Добавить карточку</button>
+    </form>
+
+    <ul class="tasks">
+        @foreach (var card in _cards.OrderBy(c => c.DueOn))
+        {
+            <li class="card task" @key="card.Id">
+                <p class="task__title">@card.Front</p>
+                <p class="task__meta">Следующее повторение: @Ui.Date(card.DueOn)</p>
+                <div class="task__actions">
+                    <button type="button" class="button button--ghost" @onclick="() => DeleteAsync<Flashcard>(card.Id)">@DeleteLabel(card.Id, "Удалить")</button>
+                </div>
+            </li>
+        }
+    </ul>
+}
+
+@code {
+    private enum Tab
+    {
+        Timetable,
+        Deadlines,
+        Subjects,
+        Journal,
+        Cards,
+    }
+
+    private static readonly (Tab Key, string Title)[] Tabs =
+    [
+        (Tab.Timetable, "Расписание"),
+        (Tab.Deadlines, "Дедлайны"),
+        (Tab.Subjects, "Предметы"),
+        (Tab.Journal, "Дневник"),
+        (Tab.Cards, "Карточки"),
+    ];
+
+    private static readonly (DayOfWeek Day, string Name)[] WeekDays =
+    [
+        (DayOfWeek.Monday, "Понедельник"),
+        (DayOfWeek.Tuesday, "Вторник"),
+        (DayOfWeek.Wednesday, "Среда"),
+        (DayOfWeek.Thursday, "Четверг"),
+        (DayOfWeek.Friday, "Пятница"),
+        (DayOfWeek.Saturday, "Суббота"),
+        (DayOfWeek.Sunday, "Воскресенье"),
+    ];
+
+    private Tab _tab = Tab.Timetable;
+    private DateOnly _date;
+    private Guid? _confirmDelete;
+    private bool _showAnswer;
+
+    private IReadOnlyList<Semester> _semesters = [];
+    private IReadOnlyList<Subject> _subjects = [];
+    private IReadOnlyList<ClassSlot> _slots = [];
+    private IReadOnlyList<ClassChange> _changes = [];
+    private IReadOnlyList<StudyItem> _items = [];
+    private IReadOnlyList<StudySession> _sessions = [];
+    private IReadOnlyList<Flashcard> _cards = [];
+
+    private Guid? _changingSlot;
+    private TimeOnly _changeStart;
+    private string? _changeRoom;
+    private string? _changeNote;
+
+    private Guid _slotSubject;
+    private DayOfWeek _slotDay = DayOfWeek.Monday;
+    private TimeOnly _slotStart = new(8, 0);
+    private TimeOnly _slotEnd = new(9, 30);
+    private WeekKind _slotWeek;
+    private string? _slotRoom;
+
+    private StudyItemKind _itemKind;
+    private string _itemTitle = string.Empty;
+    private DateOnly _itemDue;
+    private Guid _itemSubject;
+
+    private string _semesterTitle = string.Empty;
+    private DateOnly _semesterStart;
+    private DateOnly _semesterEnd;
+    private bool _semesterNumerator = true;
+
+    private Guid _subjectSemester;
+    private string _subjectTitle = string.Empty;
+    private string? _subjectTeacher;
+
+    private string _sessionTopic = string.Empty;
+    private int _sessionMinutes = 45;
+    private bool _sessionProgramming;
+
+    private string _cardFront = string.Empty;
+    private string _cardBack = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _date = Planner.Today;
+        _itemDue = _date.AddDays(7);
+        _semesterStart = _date;
+        _semesterEnd = _date.AddMonths(4);
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var token = CancellationToken.None;
+        _semesters = OrEmpty(await Records.ListAsync<Semester>(token));
+        _subjects = OrEmpty(await Records.ListAsync<Subject>(token));
+        _slots = OrEmpty(await Records.ListAsync<ClassSlot>(token));
+        _changes = OrEmpty(await Records.ListAsync<ClassChange>(token));
+        _items = OrEmpty(await Records.ListAsync<StudyItem>(token));
+        _sessions = OrEmpty(await Records.ListAsync<StudySession>(token));
+        _cards = OrEmpty(await Records.ListAsync<Flashcard>(token));
+    }
+
+    private async Task<bool> SaveAsync<T>(T document)
+        where T : class, Domain.Common.IDocument
+    {
+        if (!Report(await Records.SaveAsync(document, CancellationToken.None)))
+        {
+            return false;
+        }
+
+        await LoadAsync();
+        await Reminders.RescheduleAsync(CancellationToken.None);
+        return true;
+    }
+
+    private async Task<bool> AddAsync<T>(Result<T> created)
+        where T : class, Domain.Common.IDocument =>
+        Report(created) && await SaveAsync(created.Value);
+
+    /// <summary>Удаление в два нажатия.</summary>
+    private async Task DeleteAsync<T>(Guid id)
+        where T : class, Domain.Common.IDocument
+    {
+        if (_confirmDelete != id)
+        {
+            _confirmDelete = id;
+            return;
+        }
+
+        _confirmDelete = null;
+        if (Report(await Records.DeleteAsync<T>(id, CancellationToken.None)))
+        {
+            await LoadAsync();
+            await Reminders.RescheduleAsync(CancellationToken.None);
+        }
+    }
+
+    private string DeleteLabel(Guid id, string label) => _confirmDelete == id ? "Точно удалить?" : label;
+
+    private Task CancelClassAsync(Guid slotId) => SaveAsync(new ClassChange
+    {
+        Id = ClassChange.IdFor(slotId, _date),
+        SlotId = slotId,
+        Date = _date,
+        IsCancelled = true,
+    });
+
+    private void StartChange(ClassOccurrence item)
+    {
+        _changingSlot = item.SlotId;
+        _changeStart = item.Start;
+        _changeRoom = item.Room;
+        _changeNote = item.Note;
+    }
+
+    private async Task SaveChangeAsync()
+    {
+        if (_changingSlot is not { } slotId)
+        {
+            return;
+        }
+
+        var saved = await SaveAsync(new ClassChange
+        {
+            Id = ClassChange.IdFor(slotId, _date),
+            SlotId = slotId,
+            Date = _date,
+            Start = _changeStart,
+            Room = string.IsNullOrWhiteSpace(_changeRoom) ? null : _changeRoom.Trim(),
+            Note = string.IsNullOrWhiteSpace(_changeNote) ? null : _changeNote.Trim(),
+        });
+        if (saved)
+        {
+            _changingSlot = null;
+        }
+    }
+
+    private async Task RestoreClassAsync(Guid slotId)
+    {
+        if (Report(await Records.DeleteAsync<ClassChange>(ClassChange.IdFor(slotId, _date), CancellationToken.None)))
+        {
+            await LoadAsync();
+            await Reminders.RescheduleAsync(CancellationToken.None);
+        }
+    }
+
+    private async Task AddSlotAsync()
+    {
+        if (_slotSubject == Guid.Empty)
+        {
+            Error = "Выберите предмет.";
+            return;
+        }
+
+        await AddAsync(ClassSlot.Create(_slotSubject, _slotDay, _slotStart, _slotEnd, _slotWeek, _slotRoom));
+    }
+
+    private async Task AddItemAsync()
+    {
+        if (await AddAsync(StudyItem.Create(_itemKind, _itemTitle, _itemDue, _itemSubject == Guid.Empty ? null : _itemSubject)))
+        {
+            _itemTitle = string.Empty;
+        }
+    }
+
+    private async Task AddSemesterAsync()
+    {
+        if (await AddAsync(Semester.Create(_semesterTitle, _semesterStart, _semesterEnd, _semesterNumerator)))
+        {
+            _semesterTitle = string.Empty;
+        }
+    }
+
+    private async Task AddSubjectAsync()
+    {
+        if (_subjectSemester == Guid.Empty)
+        {
+            Error = "Выберите семестр.";
+            return;
+        }
+
+        if (await AddAsync(Subject.Create(_subjectSemester, _subjectTitle, _subjectTeacher)))
+        {
+            _subjectTitle = string.Empty;
+            _subjectTeacher = null;
+        }
+    }
+
+    private async Task AddSessionAsync()
+    {
+        if (await AddAsync(StudySession.Create(Planner.Today, _sessionTopic, _sessionMinutes, _sessionProgramming)))
+        {
+            _sessionTopic = string.Empty;
+        }
+    }
+
+    private async Task AddCardAsync()
+    {
+        if (await AddAsync(Flashcard.Create(_cardFront, _cardBack, Planner.Today)))
+        {
+            _cardFront = string.Empty;
+            _cardBack = string.Empty;
+        }
+    }
+
+    private async Task ReviewAsync(Flashcard card, bool remembered)
+    {
+        if (await SaveAsync(card.Review(remembered, Planner.Today)))
+        {
+            _showAnswer = false;
+        }
+    }
+
+    private string WeekLabel() =>
+        _semesters.FirstOrDefault(s => s.Contains(_date)) is { } semester
+            ? semester.IsNumeratorWeek(_date) ? " · числитель" : " · знаменатель"
+            : string.Empty;
+
+    private string? SubjectName(Guid? id) =>
+        _subjects.FirstOrDefault(s => s.Id == id) is { } subject ? $" · {subject.Title}" : null;
+
+    private static string KindName(StudyItemKind kind) => kind switch
+    {
+        StudyItemKind.Exam => "Экзамен",
+        StudyItemKind.Coursework => "Курсовая",
+        StudyItemKind.IndependentWork => "СРС",
+        StudyItemKind.Diploma => "Дипломный проект",
+        _ => "Дедлайн",
+    };
+}

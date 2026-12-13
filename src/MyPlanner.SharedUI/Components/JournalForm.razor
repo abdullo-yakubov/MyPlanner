@@ -1,0 +1,93 @@
+@using MyPlanner.Domain.Notes
+@inject RecordService Records
+
+<form class="form" @onsubmit="SaveAsync">
+    <fieldset class="segmented">
+        <legend>Настроение</legend>
+        @for (var i = 1; i <= 5; i++)
+        {
+            var value = i;
+            <button type="button" class="segmented__option" data-mood="@value"
+                    aria-pressed="@(_mood == value ? "true" : "false")" @onclick="() => _mood = value">@value</button>
+        }
+    </fieldset>
+    <fieldset class="segmented">
+        <legend>Энергия</legend>
+        @for (var i = 1; i <= 5; i++)
+        {
+            var value = i;
+            <button type="button" class="segmented__option" data-energy="@value"
+                    aria-pressed="@(_energy == value ? "true" : "false")" @onclick="() => _energy = value">@value</button>
+        }
+    </fieldset>
+    <label class="field">
+        <span>Краткий итог дня</span>
+        <textarea id="journal-summary" rows="3" maxlength="@JournalEntry.MaxLength" @bind="_summary"></textarea>
+    </label>
+    <label class="field">
+        <span>Вечерняя рефлексия: что получилось и что изменить завтра?</span>
+        <textarea id="journal-reflection" rows="3" maxlength="@JournalEntry.MaxLength" @bind="_reflection"></textarea>
+    </label>
+    @if (_error is not null)
+    {
+        <p class="form__error" role="alert">@_error</p>
+    }
+    <button type="submit" class="button" data-action="save-journal">@(_saved ? "Сохранено" : "Сохранить запись")</button>
+</form>
+
+@code {
+    private DateOnly? _loaded;
+    private int? _mood;
+    private int? _energy;
+    private string? _summary;
+    private string? _reflection;
+    private string? _error;
+    private bool _saved;
+
+    [Parameter, EditorRequired] public DateOnly Date { get; set; }
+
+    [Parameter] public EventCallback OnSaved { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loaded == Date)
+        {
+            return;
+        }
+
+        _loaded = Date;
+        var all = await Records.ListAsync<JournalEntry>(CancellationToken.None);
+        _error = all.IsFailure ? all.Error.Message : null;
+        var entry = all.IsSuccess ? all.Value.FirstOrDefault(e => e.Date == Date) : null;
+        _mood = entry?.Mood;
+        _energy = entry?.Energy;
+        _summary = entry?.Summary;
+        _reflection = entry?.Reflection;
+        _saved = false;
+    }
+
+    private async Task SaveAsync()
+    {
+        var entry = (JournalEntry.For(Date) with
+        {
+            Mood = _mood,
+            Energy = _energy,
+            Summary = _summary,
+            Reflection = _reflection,
+        }).Validate();
+
+        if (entry.IsFailure)
+        {
+            _error = entry.Error.Message;
+            return;
+        }
+
+        var saved = await Records.SaveAsync(entry.Value, CancellationToken.None);
+        _error = saved.IsFailure ? saved.Error.Message : null;
+        _saved = saved.IsSuccess;
+        if (_saved)
+        {
+            await OnSaved.InvokeAsync();
+        }
+    }
+}

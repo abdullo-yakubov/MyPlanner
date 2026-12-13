@@ -3,8 +3,12 @@ using MyPlanner.Application;
 using MyPlanner.Application.Abstractions;
 using MyPlanner.Infrastructure;
 using MyPlanner.Infrastructure.Persistence;
+using MyPlanner.Application.Device;
+using MyPlanner.Application.Notifications;
+using MyPlanner.Mobile.AndroidPlatform;
 using MyPlanner.Mobile.Services;
 using MyPlanner.SharedUI;
+using ISecureStorage = MyPlanner.Application.Abstractions.ISecureStorage;
 
 namespace MyPlanner.Mobile;
 
@@ -21,6 +25,14 @@ public static class MauiProgram
         builder.Services.AddSharedUI();
         builder.Services.AddSingleton<ISecureStorage, PlatformSecureStorage>();
         builder.Services.AddSingleton<IConnectivityService, PlatformConnectivityService>();
+
+        // Платформенные реализации V0.3.0 заменяют заглушки, зарегистрированные в AddApplication.
+        builder.Services.AddSingleton<INotificationScheduler, AndroidNotificationScheduler>();
+        builder.Services.AddSingleton<IDeviceFeatures, AndroidDeviceFeatures>();
+        builder.Services.AddSingleton<IBiometricAuthenticator, AndroidBiometricAuthenticator>();
+        builder.Services.AddSingleton<IWidgetPublisher, AndroidWidgetPublisher>();
+        builder.Services.AddSingleton<IFileTransfer, AndroidFileTransfer>();
+        builder.Services.AddSingleton<ISpeechInput, AndroidSpeechInput>();
 
         var app = builder.Build();
 
