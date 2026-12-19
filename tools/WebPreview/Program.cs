@@ -9,7 +9,9 @@ using MyPlanner.WebPreview;
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseStaticWebAssets();
 
-var dbPath = Path.Combine(Path.GetTempPath(), "myplanner-preview", "myplanner.db");
+// --demo: отдельная база, заполненная демо-данными для графиков.
+var demo = args.Contains("--demo", StringComparer.Ordinal);
+var dbPath = Path.Combine(Path.GetTempPath(), "myplanner-preview", demo ? "myplanner-demo.db" : "myplanner.db");
 Directory.CreateDirectory(Path.GetDirectoryName(dbPath)!);
 
 builder.Services.AddRazorComponents().AddInteractiveServerComponents();
@@ -22,6 +24,10 @@ builder.Services.AddSingleton<IConnectivityService, PreviewConnectivity>();
 var app = builder.Build();
 
 await app.Services.GetRequiredService<SchemaMigrator>().MigrateAsync(CancellationToken.None);
+if (demo)
+{
+    await DemoData.SeedAsync(app.Services, CancellationToken.None);
+}
 
 app.UseStaticFiles();
 app.UseAntiforgery();
