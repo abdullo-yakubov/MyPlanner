@@ -1,0 +1,70 @@
+@page "/more"
+
+<header class="page-header">
+    <p class="page-header__eyebrow">Все разделы</p>
+    <h1>Ещё</h1>
+</header>
+
+<nav class="tiles-groups" aria-label="Дополнительные разделы">
+    @foreach (var group in Groups)
+    {
+        <section class="tiles-group">
+            <h2 class="tiles-group__title">@group.Title</h2>
+            <div class="tiles">
+                @foreach (var item in group.Items)
+                {
+                    <a class="tile tone-@item.Tone" href="@item.Href">
+                        <span class="tile__icon"><Icon Name="@item.Icon" /></span>
+                        <span class="tile__title">@item.Title</span>
+                    </a>
+                }
+            </div>
+        </section>
+    }
+</nav>
+
+@code {
+    private sealed record Item(string Href, string Title, string Icon, string Tone);
+
+    private sealed record Group(string Title, Item[] Items);
+
+    private static readonly Group[] Groups =
+    [
+        new("Планирование",
+        [
+            new("timer", "Таймер фокуса", "timer", "rose"),
+            new("plan", "План утра", "sunrise", "amber"),
+            new("wrapup", "Завершение дня", "sunset", "violet"),
+            new("goals", "Цели и недельный обзор", "target", "violet"),
+            new("habits", "Привычки", "repeat", "emerald"),
+            new("smart-plan", "Авто-план дня", "sparkles", "amber"),
+            new("notes", "Заметки и дневник", "note", "sky"),
+        ]),
+        new("Учёба, работа, люди",
+        [
+            new("study", "Учёба", "book", "teal"),
+            new("career", "Карьера и проекты", "briefcase", "blue"),
+            new("people", "Люди и даты", "people", "rose"),
+        ]),
+        new("Дух и мир вокруг",
+        [
+            new("ramadan", "Рамадан", "crescent", "violet"),
+            new("dhikr", "Зикр", "beads", "emerald"),
+            new("weather", "Погода", "weather", "sky"),
+        ]),
+        new("Здоровье и деньги",
+        [
+            new("fitness", "Спорт и самочувствие", "fitness", "rose"),
+            new("sleep", "Сон", "bed", "violet"),
+            new("finance", "Финансы", "wallet", "emerald"),
+            new("analytics", "Аналитика", "chart", "amber"),
+        ]),
+        new("Приложение",
+        [
+            new("notifications", "Уведомления", "bell", "amber"),
+            new("backup", "Резервные копии", "shield", "teal"),
+            new("profile", "Профиль", "user", "blue"),
+            new("settings", "Настройки", "settings", "slate"),
+        ]),
+    ];
+}

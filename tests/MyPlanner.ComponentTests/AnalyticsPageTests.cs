@@ -6,7 +6,6 @@ using MyPlanner.Application.Records;
 using MyPlanner.Domain.Finance;
 using MyPlanner.Domain.Time;
 using MyPlanner.SharedUI;
-using MyPlanner.SharedUI.Pages;
 using Xunit;
 
 namespace MyPlanner.ComponentTests;
@@ -27,6 +26,22 @@ public sealed class AnalyticsPageTests : BunitContext
         Services.AddSingleton<MyPlanner.Application.Planning.ITaskStore, PlanningPageTests.InMemoryTaskStore>();
         Services.AddApplication();
         Services.AddSharedUI();
+    }
+
+    [Fact]
+    public async Task Finance_operation_kind_switch_changes_the_submit_action()
+    {
+        var records = Services.GetRequiredService<RecordService>();
+        Assert.True((await records.SaveAsync(Account.Create("Карта", default, 100m).Value, CancellationToken.None)).IsSuccess);
+
+        var page = Render<FinancePage>();
+
+        page.WaitForAssertion(() => Assert.Equal("Записать расход", page.Find("form[data-form=transaction] button[type=submit]").TextContent.Trim()));
+
+        page.Find("button[data-kind=Income]").Click();
+
+        Assert.Equal("Записать доход", page.Find("form[data-form=transaction] button[type=submit]").TextContent.Trim());
+        Assert.Equal("true", page.Find("button[data-kind=Income]").GetAttribute("aria-pressed"));
     }
 
     [Fact]

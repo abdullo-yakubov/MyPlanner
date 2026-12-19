@@ -1,0 +1,35 @@
+<section class="card @(Tone is null ? null : $"tone-{Tone}") @CssClass">
+    @if (!string.IsNullOrEmpty(Title))
+    {
+        <header class="card__header">
+            <h2 class="card__title">
+                @if (!string.IsNullOrEmpty(Icon))
+                {
+                    <span class="card__icon"><Icon Name="@Icon" /></span>
+                }
+                <span>@Title</span>
+            </h2>
+            @if (!string.IsNullOrEmpty(Badge))
+            {
+                <span class="badge">@Badge</span>
+            }
+        </header>
+    }
+    @ChildContent
+</section>
+
+@code {
+    [Parameter] public string? Title { get; set; }
+
+    [Parameter] public string? Badge { get; set; }
+
+    /// <summary>Имя иконки из <see cref="Icon"/>.</summary>
+    [Parameter] public string? Icon { get; set; }
+
+    /// <summary>Цветовой тон карточки: blue, violet, emerald, amber, rose, teal, sky.</summary>
+    [Parameter] public string? Tone { get; set; }
+
+    [Parameter] public string? CssClass { get; set; }
+
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

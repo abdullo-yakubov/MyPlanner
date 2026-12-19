@@ -5,7 +5,6 @@ using MyPlanner.Application.Abstractions;
 using MyPlanner.Application.Device;
 using MyPlanner.Application.Planning;
 using MyPlanner.Application.Records;
-using MyPlanner.SharedUI.Components;
 using static MyPlanner.ComponentTests.PlanningPageTests;
 using Xunit;
 

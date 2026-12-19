@@ -14,7 +14,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <MauiIcon Include="Resources\AppIcon\appicon.svg" Color="#0B1220" />
+    <MauiIcon Include="Resources\AppIcon\appicon.svg" Color="#4B5CF0" />
     <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#0B1220" BaseSize="128,128" />
   </ItemGroup>
 

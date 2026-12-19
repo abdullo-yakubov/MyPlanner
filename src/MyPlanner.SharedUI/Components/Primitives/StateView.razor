@@ -1,0 +1,22 @@
+<div class="state state--@Kind.ToString().ToLowerInvariant()" role="@(Kind == StateKind.Error ? "alert" : "status")">
+    <span class="state__icon"><Icon Name="@(Kind switch { StateKind.Error => "bolt", StateKind.Offline => "wifi-off", _ => "sparkles" })" /></span>
+    <h2 class="state__title">@Title</h2>
+    @if (!string.IsNullOrEmpty(Message))
+    {
+        <p class="state__message">@Message</p>
+    }
+    @if (OnRetry.HasDelegate)
+    {
+        <button type="button" class="button" @onclick="OnRetry">Повторить</button>
+    }
+</div>
+
+@code {
+    [Parameter] public StateKind Kind { get; set; }
+
+    [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
+
+    [Parameter] public string? Message { get; set; }
+
+    [Parameter] public EventCallback OnRetry { get; set; }
+}

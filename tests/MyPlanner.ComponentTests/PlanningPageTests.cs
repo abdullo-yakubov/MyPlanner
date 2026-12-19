@@ -6,7 +6,6 @@ using MyPlanner.Domain.Profile;
 using MyPlanner.Application.Planning;
 using MyPlanner.Application.Records;
 using MyPlanner.Domain.Planning;
-using MyPlanner.SharedUI.Pages;
 using Xunit;
 
 namespace MyPlanner.ComponentTests;
@@ -64,7 +63,7 @@ public sealed class PlanningPageTests : BunitContext
     [Fact]
     public void Timer_can_be_started_paused_and_stopped()
     {
-        var page = Render<MyPlanner.SharedUI.Pages.Timer>();
+        var page = Render<MyPlanner.SharedUI.Pages.Productivity.Timer>();
 
         page.Find("button[data-action=pomodoro]").Click();
         page.WaitForElement("button[data-action=pause]").Click();
@@ -98,9 +97,9 @@ public sealed class PlanningPageTests : BunitContext
         var page = Render<Today>();
 
         page.Find("button[data-action=configure]").Click();
-        page.Find("input[data-card-toggle=progress]").Change(false);
+        page.Find("input[data-card-toggle=timeline]").Change(false);
 
-        page.WaitForAssertion(() => Assert.Empty(page.FindAll("[data-progress]")));
+        page.WaitForAssertion(() => Assert.Empty(page.FindAll("[data-card=timeline]")));
     }
 
     [Fact]
@@ -135,12 +134,32 @@ public sealed class PlanningPageTests : BunitContext
     [Fact]
     public void Manual_time_appears_in_the_timer_history()
     {
-        var page = Render<MyPlanner.SharedUI.Pages.Timer>();
+        var page = Render<MyPlanner.SharedUI.Pages.Productivity.Timer>();
 
         page.Find("#manual-minutes").Change("45");
         page.Find("#manual-minutes").Closest("form")!.Submit();
 
         page.WaitForAssertion(() => Assert.Contains("45 мин", page.Find("[data-history]").TextContent, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Calendar_shows_tasks_due_today_and_can_return_to_today()
+    {
+        var planner = Services.GetRequiredService<TaskService>();
+        await planner.CreateAsync(
+            new TaskDraft { Title = "Сдать отчёт", DueDate = planner.Today },
+            CancellationToken.None);
+
+        var page = Render<CalendarPage>();
+
+        Assert.Contains("Сдать отчёт", page.Find("[data-task]").TextContent, StringComparison.Ordinal);
+        Assert.Empty(page.FindAll("button[data-action=today]"));
+
+        page.Find("button[aria-label=Вперёд]").Click();
+        Assert.Empty(page.FindAll("[data-task]"));
+
+        page.Find("button[data-action=today]").Click();
+        Assert.Single(page.FindAll("[data-task]"));
     }
 
     [Fact]

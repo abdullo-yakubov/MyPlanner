@@ -1,0 +1,36 @@
+@using MyPlanner.Domain.Goals
+
+@* Календарь активности: столбец — неделя с понедельника, яркость — число отметок за день.
+   Недели появляются по очереди слева направо (--i — номер недели). *@
+<div class="heatmap-wrap">
+    <div class="heatmap" role="img" aria-label="Календарь активности: дней с отметками — @ActiveDays">
+        @for (var date = Start; date <= Today; date = date.AddDays(1))
+        {
+            var count = Activity.GetValueOrDefault(date);
+            var week = (date.DayNumber - Start.DayNumber) / 7;
+            var css = $"heatmap__cell heatmap__cell--{Math.Min(count, 4)}{(date == Today ? " heatmap__cell--today" : null)}";
+            <span class="@css"
+                  style="--i: @week" title="@Ui.Date(date): @count"></span>
+        }
+    </div>
+    <div class="heatmap__legend" aria-hidden="true">
+        <span>меньше</span>
+        @for (var level = 0; level <= 4; level++)
+        {
+            <span class="heatmap__cell heatmap__cell--@level"></span>
+        }
+        <span>больше</span>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyDictionary<DateOnly, int> Activity { get; set; } = default!;
+
+    [Parameter, EditorRequired] public DateOnly Today { get; set; }
+
+    [Parameter] public int Weeks { get; set; } = 17;
+
+    private DateOnly Start => Goal.StartOf(GoalPeriod.Week, Today).AddDays(-7 * (Weeks - 1));
+
+    private int ActiveDays => Activity.Count(pair => pair.Key >= Start && pair.Key <= Today && pair.Value > 0);
+}

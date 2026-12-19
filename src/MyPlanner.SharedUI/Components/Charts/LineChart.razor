@@ -1,0 +1,112 @@
+@* Линия разрывается там, где нет данных: пропуск не превращается в ноль. Compact — спарклайн.
+   Под линией — градиентная заливка; последняя точка отмечена кружком (HTML, чтобы не искажался при растяжении SVG). *@
+@if (Points.Any(p => p.Value is not null))
+{
+    var segments = Segments();
+    var last = segments[^1][^1];
+    <div class="chart-line-wrap@(Compact ? " chart-line-wrap--compact" : null)">
+        <svg class="@(Compact ? "chart-spark" : "chart-line")" viewBox="0 0 100 40" preserveAspectRatio="none"
+             role="img" aria-label="@Label. @ChartData.Describe(Points, Format)">
+            <defs>
+                <linearGradient id="@_id" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.35" />
+                    <stop offset="100%" stop-color="var(--accent)" stop-opacity="0" />
+                </linearGradient>
+            </defs>
+            @if (!Compact)
+            {
+                foreach (var y in GridLines)
+                {
+                    <line class="chart-line__grid" x1="0" x2="100" y1="@ChartData.N(y)" y2="@ChartData.N(y)"
+                          vector-effect="non-scaling-stroke" />
+                }
+            }
+            @foreach (var segment in segments)
+            {
+                <path class="chart-line__area" d="@Area(segment)" fill="url(#@_id)" />
+            }
+            @foreach (var segment in segments)
+            {
+                <polyline class="chart-line__stroke" points="@Polyline(segment)" fill="none" stroke="var(--accent)"
+                          stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"
+                          vector-effect="non-scaling-stroke" />
+            }
+        </svg>
+        <span class="chart-line__dot" aria-hidden="true"
+              style="left: @(ChartData.N(last.X))%; top: @(ChartData.N(last.Y * 2.5))%"></span>
+    </div>
+    @if (!Compact)
+    {
+        <p class="task__meta">
+            @Points[0].Label — @Points[^1].Label · от @Format(Min) до @Format(Max)
+        </p>
+    }
+}
+else
+{
+    <p class="task__meta">Нет данных за период.</p>
+}
+
+@code {
+    private const double Top = 3;
+    private const double Bottom = 37;
+
+    private static readonly double[] GridLines = [Top, (Top + Bottom) / 2, Bottom];
+
+    private readonly string _id = ChartData.NewId();
+
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+
+    [Parameter, EditorRequired] public IReadOnlyList<ChartPoint> Points { get; set; } = [];
+
+    [Parameter] public Func<double, string> Format { get; set; } = ChartData.N;
+
+    [Parameter] public bool Compact { get; set; }
+
+    private double Min => Points.Min(p => p.Value) ?? 0;
+
+    private double Max => Points.Max(p => p.Value) ?? 0;
+
+    private static string Polyline(List<(double X, double Y)> segment) =>
+        // Одиночная точка рисуется коротким штрихом, иначе её не видно.
+        segment.Count == 1
+            ? $"{Pair(segment[0])} {Pair(segment[0])}"
+            : string.Join(' ', segment.Select(Pair));
+
+    private static string Area(List<(double X, double Y)> segment) =>
+        $"M{ChartData.N(segment[0].X)},40 L{string.Join(" L", segment.Select(Pair))} L{ChartData.N(segment[^1].X)},40 Z";
+
+    private static string Pair((double X, double Y) p) => $"{ChartData.N(p.X)},{ChartData.N(p.Y)}";
+
+    private List<List<(double X, double Y)>> Segments()
+    {
+        var segments = new List<List<(double X, double Y)>>();
+        var current = new List<(double X, double Y)>();
+        var (min, range) = (Min, Max - Min);
+
+        for (var i = 0; i < Points.Count; i++)
+        {
+            if (Points[i].Value is not { } value)
+            {
+                Flush();
+                continue;
+            }
+
+            var x = Points.Count == 1 ? 50 : i * 100.0 / (Points.Count - 1);
+            var y = range <= 0 ? 20 : Bottom - ((value - min) / range * (Bottom - Top));
+            current.Add((x, y));
+        }
+
+        Flush();
+        return segments;
+
+        void Flush()
+        {
+            if (current.Count > 0)
+            {
+                segments.Add(current);
+                current = [];
+            }
+        }
+    }
+}

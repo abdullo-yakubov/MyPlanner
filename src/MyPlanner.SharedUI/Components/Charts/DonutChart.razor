@@ -1,0 +1,53 @@
+@{
+    var total = Slices.Sum(s => s.Value);
+}
+@if (total > 0)
+{
+    var offset = 0.0;
+    // Между сегментами — небольшой зазор, если сегментов больше одного.
+    var gap = Slices.Count(s => s.Value > 0) > 1 ? 1.2 : 0;
+    <div class="chart-donut">
+        <div class="chart-donut__ring">
+            @* Окружность радиуса 15.9155 имеет длину 100, поэтому длина дуги равна проценту. *@
+            <svg viewBox="0 0 42 42" role="img" aria-label="@Label: всего @Format(total)">
+                <circle cx="21" cy="21" r="15.9155" fill="none" stroke="var(--surface-2)" stroke-width="6" />
+                @for (var i = 0; i < Slices.Count; i++)
+                {
+                    var share = Slices[i].Value * 100 / total;
+                    var arc = Math.Max(share - gap, 0.01);
+                    <circle class="chart-donut__slice" style="--i: @i" cx="21" cy="21" r="15.9155" fill="none"
+                            stroke="@ChartData.Color(i)" stroke-width="6"
+                            stroke-dasharray="@ChartData.N(arc) @ChartData.N(100 - arc)"
+                            stroke-dashoffset="@ChartData.N(25 - offset)" />
+                    offset += share;
+                }
+            </svg>
+            <div class="chart-donut__center" aria-hidden="true">
+                <strong>@Format(total)</strong>
+                <span>всего</span>
+            </div>
+        </div>
+        <ul class="chart-legend">
+            @for (var i = 0; i < Slices.Count; i++)
+            {
+                <li>
+                    <span class="chart-legend__dot" style="background: @ChartData.Color(i)"></span>
+                    <span class="chart-legend__name">@Slices[i].Label</span>
+                    <span class="chart-legend__value">@Format(Slices[i].Value) · @ChartData.N(Math.Round(Slices[i].Value * 100 / total))%</span>
+                </li>
+            }
+        </ul>
+    </div>
+}
+else
+{
+    <p class="task__meta">Нет данных за период.</p>
+}
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+
+    [Parameter, EditorRequired] public IReadOnlyList<ChartSlice> Slices { get; set; } = [];
+
+    [Parameter] public Func<double, string> Format { get; set; } = ChartData.N;
+}

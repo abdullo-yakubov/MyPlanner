@@ -1,0 +1,32 @@
+@* Плитка показателя (KPI): иконка, крупное значение, подпись и необязательная пометка.
+   Ставится в сетку .stats. Тон — как у Card. *@
+<div class="stat @(Tone is null ? null : $"tone-{Tone}")" style="--i: @Index" data-stat="@Label">
+    @if (!string.IsNullOrEmpty(Icon))
+    {
+        <span class="stat__icon"><Icon Name="@Icon" /></span>
+    }
+    <strong class="stat__value">@Value</strong>
+    <span class="stat__label">@Label</span>
+    @if (!string.IsNullOrEmpty(Hint))
+    {
+        <small class="stat__hint">@Hint</small>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+
+    [Parameter, EditorRequired] public string Value { get; set; } = string.Empty;
+
+    /// <summary>Имя иконки из <see cref="Icon"/>.</summary>
+    [Parameter] public string? Icon { get; set; }
+
+    /// <summary>Цветовой тон: blue, violet, emerald, amber, rose, teal, sky, slate.</summary>
+    [Parameter] public string? Tone { get; set; }
+
+    /// <summary>Пояснение под подписью, например «дней с записью: 5».</summary>
+    [Parameter] public string? Hint { get; set; }
+
+    /// <summary>Порядковый номер в сетке — для поочерёдного появления.</summary>
+    [Parameter] public int Index { get; set; }
+}

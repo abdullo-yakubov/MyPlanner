@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>MyPlanner.WebPreview</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\MyPlanner.SharedUI\MyPlanner.SharedUI.csproj" />
+    <ProjectReference Include="..\..\src\MyPlanner.Infrastructure\MyPlanner.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,469 @@
+@page "/calendar"
+@using System.Text
+@using MyPlanner.Domain.Goals
+@using MyPlanner.Domain.Scheduling
+@inherits PlannerPage
+@inject RecordService Records
+@inject TaskService Planner
+@inject TimeProvider Clock
+
+<header class="page-header">
+    <h1>Календарь</h1>
+</header>
+
+@if (Error is not null)
+{
+    <p class="form__error" role="alert">@Error</p>
+}
+
+@if (_message is not null)
+{
+    <p class="notice" role="status">@_message</p>
+}
+
+<fieldset class="segmented">
+    <legend>Вид</legend>
+    @foreach (var (mode, title) in Modes)
+    {
+        <button type="button" class="segmented__option" data-mode="@mode"
+                aria-pressed="@(_mode == mode ? "true" : "false")" @onclick="() => _mode = mode">@title</button>
+    }
+</fieldset>
+
+<div class="row row--between">
+    <button type="button" class="button button--ghost" aria-label="Назад" @onclick="() => Step(-1)">←</button>
+    <strong data-period>@PeriodTitle</strong>
+    <button type="button" class="button button--ghost" aria-label="Вперёд" @onclick="() => Step(1)">→</button>
+</div>
+
+@if (_day != Planner.Today)
+{
+    <button type="button" class="button button--ghost" data-action="today" @onclick="GoToday">К сегодняшнему дню</button>
+}
+
+@if (_mode == Mode.Month)
+{
+    var monthStart = Goal.StartOf(GoalPeriod.Month, _day);
+    var gridStart = Goal.StartOf(GoalPeriod.Week, monthStart);
+    var monthItems = Schedule.Occurrences(_events, gridStart, gridStart.AddDays(41));
+
+    <div class="month">
+        @foreach (var name in WeekDays)
+        {
+            <span class="month__head">@name</span>
+        }
+        @for (var offset = 0; offset < 42; offset++)
+        {
+            var date = gridStart.AddDays(offset);
+            var count = monthItems.Count(o => Covers(o, date)) + TasksOn(date).Length;
+            <button type="button" class="@MonthCellClass(date, monthStart)" aria-label="@Ui.Date(date), событий: @count"
+                    @onclick="() => OpenDay(date)">
+                <span>@date.Day</span>
+                @if (count > 0)
+                {
+                    <span class="month__count">@count</span>
+                }
+            </button>
+        }
+    </div>
+}
+else
+{
+    var from = _mode == Mode.Week ? Goal.StartOf(GoalPeriod.Week, _day) : _day;
+    var days = _mode == Mode.Week ? 7 : 1;
+    var items = Schedule.Occurrences(_events, from, from.AddDays(days - 1));
+    var conflicts = Schedule.Conflicts(items);
+
+    @if (conflicts.Count > 0)
+    {
+        <div class="notice notice--warning" data-conflicts>
+            <strong>Пересечения: @conflicts.Count</strong>
+            @foreach (var conflict in conflicts)
+            {
+                <p>@Ui.DayName(DateOnly.FromDateTime(conflict.Second.Start)): «@conflict.First.Title» и «@conflict.Second.Title»</p>
+            }
+        </div>
+    }
+
+    @for (var offset = 0; offset < days; offset++)
+    {
+        var date = from.AddDays(offset);
+        var dayItems = items.Where(o => Covers(o, date)).ToArray();
+        var dayTasks = TasksOn(date);
+        <section class="card" data-day="@date.ToString("O")">
+            <h2 class="card__title">@Ui.DayName(date)</h2>
+            @if (dayItems.Length == 0 && dayTasks.Length == 0)
+            {
+                <p class="task__meta">Ничего не запланировано. Нажмите «+», чтобы добавить событие.</p>
+            }
+            <ul class="plain-list">
+                @foreach (var item in dayItems)
+                {
+                    <li class="row row--between">
+                        <span><strong>@Ui.Time(item.Start)–@Ui.Time(item.End)</strong> @item.Title</span>
+                        <button type="button" class="button button--ghost" data-action="edit-event"
+                                @onclick="() => Edit(item.EventId)">Изменить</button>
+                    </li>
+                }
+                @foreach (var task in dayTasks)
+                {
+                    <li data-task @key="task.Id">
+                        <strong>@(task.Details.DueTime is { } due ? Ui.Time(date.ToDateTime(due)) : "Задача")</strong>
+                        @task.Details.Title
+                    </li>
+                }
+            </ul>
+        </section>
+    }
+
+    @if (_mode == Mode.Day)
+    {
+        var slots = Schedule.FreeSlots(items, _day, new TimeOnly(8, 0), new TimeOnly(22, 0));
+        <section class="card" data-free>
+            <h2 class="card__title">Свободные окна (08:00–22:00)</h2>
+            @if (slots.Count == 0)
+            {
+                <p class="task__meta">Свободных окон от 30 минут нет.</p>
+            }
+            @foreach (var slot in slots)
+            {
+                <p>@Ui.Time(slot.Start)–@Ui.Time(slot.End) · @Ui.Duration(slot.Minutes)</p>
+            }
+        </section>
+
+        <details class="card">
+            <summary>Шаблоны дня</summary>
+            <div class="task__actions">
+                @foreach (var template in DayTemplate.BuiltIn)
+                {
+                    <button type="button" class="button button--ghost" data-template="@template.Name"
+                            @onclick="() => ApplyAsync(template)">@template.Name</button>
+                }
+            </div>
+        </details>
+    }
+}
+
+<details class="card">
+    <summary>Импорт и экспорт ICS</summary>
+    <label class="field">
+        <span>Файл .ics</span>
+        <InputFile OnChange="ImportFileAsync" accept=".ics,text/calendar" />
+    </label>
+    <label class="field">
+        <span>Или вставьте содержимое файла</span>
+        <textarea id="ics-input" rows="4" @bind="_ics"></textarea>
+    </label>
+    <button type="button" class="button" data-action="import" @onclick="() => ImportAsync(_ics)">Импортировать</button>
+    <button type="button" class="button button--ghost" data-action="export" @onclick="Export">Показать экспорт</button>
+    @if (_exported is not null)
+    {
+        <label class="field">
+            <span>Скопируйте текст и сохраните как файл .ics</span>
+            <textarea id="ics-output" rows="8" readonly value="@_exported"></textarea>
+        </label>
+    }
+</details>
+
+<FabButton Label="Новое событие" OnClick="New" />
+
+<BottomSheet IsOpen="_formOpen" Title="@(_editingId is null ? "Новое событие" : "Событие")" OnClose="() => _formOpen = false">
+    <form class="form" @onsubmit="SaveAsync">
+        @if (_formError is not null)
+        {
+            <p class="form__error" role="alert">@_formError</p>
+        }
+        <label class="field">
+            <span>Название</span>
+            <input id="event-title" maxlength="@CalendarEvent.MaxTitleLength" @bind="_title" />
+        </label>
+        <label class="field">
+            <span>Дата</span>
+            <input id="event-date" type="date" @bind="_date" />
+        </label>
+        <div class="row">
+            <label class="field">
+                <span>Начало</span>
+                <input id="event-start" type="time" @bind="_start" />
+            </label>
+            <label class="field">
+                <span>Окончание</span>
+                <input id="event-end" type="time" @bind="_end" />
+            </label>
+        </div>
+        <p class="task__meta">Если окончание раньше начала, событие заканчивается на следующий день.</p>
+        <div class="row">
+            <label class="field">
+                <span>Повтор</span>
+                <select @bind="_repeat">
+                    <option value="">Не повторять</option>
+                    <option value="@RecurrenceFrequency.Daily">По дням</option>
+                    <option value="@RecurrenceFrequency.Weekly">По неделям</option>
+                    <option value="@RecurrenceFrequency.Monthly">По месяцам</option>
+                    <option value="@RecurrenceFrequency.Yearly">По годам</option>
+                </select>
+            </label>
+            <label class="field">
+                <span>Интервал</span>
+                <input type="number" min="1" max="@RecurrenceRule.MaxInterval" @bind="_interval" />
+            </label>
+        </div>
+        <label class="field">
+            <span>Связанная задача</span>
+            <select @bind="_taskId">
+                <option value="">Нет</option>
+                @foreach (var task in _tasks)
+                {
+                    <option value="@task.Id.ToString()">@task.Details.Title</option>
+                }
+            </select>
+        </label>
+        <label class="field">
+            <span>Проект</span>
+            <input maxlength="@TaskDraft.MaxLabelLength" @bind="_project" />
+        </label>
+        <label class="field field--inline">
+            <input type="checkbox" @bind="_isBlock" />
+            <span>Временной блок</span>
+        </label>
+        @if (_editingId is not null && _repeat is not null)
+        {
+            <p class="task__meta">Изменения и удаление применяются ко всей серии.</p>
+        }
+        <button type="submit" class="button" data-action="save-event">Сохранить</button>
+        @if (_editingId is { } id)
+        {
+            <button type="button" class="button button--ghost" data-action="delete-event" @onclick="() => DeleteAsync(id)">Удалить</button>
+        }
+    </form>
+</BottomSheet>
+
+@code {
+    private enum Mode
+    {
+        Day,
+        Week,
+        Month,
+    }
+
+    private static readonly (Mode Mode, string Title)[] Modes = [(Mode.Day, "День"), (Mode.Week, "Неделя"), (Mode.Month, "Месяц")];
+    private static readonly string[] WeekDays = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
+
+    private IReadOnlyList<CalendarEvent> _events = [];
+    private IReadOnlyList<PlanTask> _tasks = [];
+    private Mode _mode = Mode.Day;
+    private DateOnly _day;
+    private string? _message;
+    private string _ics = string.Empty;
+    private string? _exported;
+
+    private bool _formOpen;
+    private string? _formError;
+    private Guid? _editingId;
+    private string _title = string.Empty;
+    private DateOnly _date;
+    private TimeOnly _start;
+    private TimeOnly _end;
+    private RecurrenceFrequency? _repeat;
+    private int _interval = 1;
+    private string _taskId = string.Empty;
+    private string? _project;
+    private bool _isBlock;
+
+    private string PeriodTitle => _mode switch
+    {
+        Mode.Day => Ui.Date(_day),
+        Mode.Week => $"{Ui.Date(Goal.StartOf(GoalPeriod.Week, _day))} – {Ui.Date(Goal.StartOf(GoalPeriod.Week, _day).AddDays(6))}",
+        _ => _day.ToString("LLLL yyyy", Ui.Russian),
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        _day = Planner.Today;
+        _tasks = OrEmpty(await Planner.QueryAsync(new TaskQuery(TaskView.AllActive), CancellationToken.None));
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync() => _events = OrEmpty(await Records.ListAsync<CalendarEvent>(CancellationToken.None));
+
+    private static bool Covers(Occurrence item, DateOnly date) =>
+        item.Start < date.AddDays(1).ToDateTime(TimeOnly.MinValue) && item.End > date.ToDateTime(TimeOnly.MinValue);
+
+    private string MonthCellClass(DateOnly date, DateOnly monthStart)
+    {
+        var css = new StringBuilder("month__day");
+        if (date.Month != monthStart.Month)
+        {
+            css.Append(" month__day--other");
+        }
+
+        if (date == Planner.Today)
+        {
+            css.Append(" month__day--today");
+        }
+
+        return css.ToString();
+    }
+
+    private void Step(int direction) => _day = _mode switch
+    {
+        Mode.Day => _day.AddDays(direction),
+        Mode.Week => _day.AddDays(7 * direction),
+        _ => _day.AddMonths(direction),
+    };
+
+    private PlanTask[] TasksOn(DateOnly date) => _tasks
+        .Where(t => t.Details.DueDate == date && t.Status != PlanStatus.Done)
+        .OrderBy(t => t.Details.DueTime ?? TimeOnly.MaxValue)
+        .ToArray();
+
+    private void GoToday() => _day = Planner.Today;
+
+    private void OpenDay(DateOnly date)
+    {
+        _day = date;
+        _mode = Mode.Day;
+    }
+
+    private void New()
+    {
+        _editingId = null;
+        _formError = null;
+        _title = string.Empty;
+        _date = _day;
+        var hour = Math.Clamp(Ui.LocalNow(Clock).Hour + 1, 0, 22);
+        _start = new TimeOnly(hour, 0);
+        _end = _start.AddHours(1);
+        _repeat = null;
+        _interval = 1;
+        _taskId = string.Empty;
+        _project = null;
+        _isBlock = false;
+        _formOpen = true;
+    }
+
+    private void Edit(Guid id)
+    {
+        if (_events.FirstOrDefault(e => e.Id == id) is not { } item)
+        {
+            return;
+        }
+
+        _editingId = id;
+        _formError = null;
+        _title = item.Title;
+        _date = DateOnly.FromDateTime(item.Start);
+        _start = TimeOnly.FromDateTime(item.Start);
+        _end = TimeOnly.FromDateTime(item.End);
+        _repeat = item.Repeat;
+        _interval = item.RepeatInterval;
+        _taskId = item.TaskId?.ToString() ?? string.Empty;
+        _project = item.Project;
+        _isBlock = item.IsTimeBlock;
+        _formOpen = true;
+    }
+
+    private async Task SaveAsync()
+    {
+        var start = _date.ToDateTime(_start);
+        var end = _date.ToDateTime(_end);
+
+        // Событие длиннее суток (из импорта) сохраняет свои дни при редактировании.
+        var existing = _events.FirstOrDefault(e => e.Id == _editingId);
+        var extraDays = existing is null ? 0 : (int)(existing.End - existing.Start).TotalDays;
+        if (_end < _start)
+        {
+            end = end.AddDays(1);
+        }
+
+        var wholeDays = extraDays - (int)(end - start).TotalDays;
+        if (wholeDays > 0)
+        {
+            end = end.AddDays(wholeDays);
+        }
+
+        var candidate = new CalendarEvent
+        {
+            Id = _editingId ?? Guid.NewGuid(),
+            Title = _title,
+            Start = start,
+            End = end,
+            Repeat = _repeat,
+            RepeatInterval = _interval,
+            TaskId = Guid.TryParse(_taskId, out var taskId) ? taskId : null,
+            Project = _project,
+            IsTimeBlock = _isBlock,
+        }.Validate();
+
+        if (candidate.IsFailure)
+        {
+            _formError = candidate.Error.Message;
+            return;
+        }
+
+        var saved = await Records.SaveAsync(candidate.Value, CancellationToken.None);
+        if (saved.IsFailure)
+        {
+            _formError = saved.Error.Message;
+            return;
+        }
+
+        _formOpen = false;
+        _day = _date;
+        await LoadAsync();
+    }
+
+    private async Task DeleteAsync(Guid id)
+    {
+        Report(await Records.DeleteAsync<CalendarEvent>(id, CancellationToken.None));
+        _formOpen = false;
+        await LoadAsync();
+    }
+
+    private async Task ApplyAsync(DayTemplate template)
+    {
+        if (Report(await Records.SaveManyAsync(template.ApplyTo(_day), CancellationToken.None)))
+        {
+            _message = $"Шаблон «{template.Name}» добавлен.";
+            await LoadAsync();
+        }
+    }
+
+    private async Task ImportFileAsync(InputFileChangeEventArgs args)
+    {
+        if (args.File.Size > IcsFormat.MaxLength)
+        {
+            Error = "Файл слишком большой.";
+            return;
+        }
+
+        try
+        {
+            using var reader = new StreamReader(args.File.OpenReadStream(IcsFormat.MaxLength));
+            await ImportAsync(await reader.ReadToEndAsync());
+        }
+        catch (IOException)
+        {
+            Error = "Не удалось прочитать файл.";
+        }
+    }
+
+    private async Task ImportAsync(string content)
+    {
+        _message = null;
+        var parsed = IcsFormat.Import(content);
+        if (!Report(parsed))
+        {
+            return;
+        }
+
+        if (Report(await Records.SaveManyAsync(parsed.Value.Events, CancellationToken.None)))
+        {
+            _message = $"Импортировано событий: {parsed.Value.Events.Count}. Пропущено: {parsed.Value.Skipped}.";
+            _ics = string.Empty;
+            await LoadAsync();
+        }
+    }
+
+    private void Export() => _exported = IcsFormat.Export(_events, Clock.GetUtcNow());
+}

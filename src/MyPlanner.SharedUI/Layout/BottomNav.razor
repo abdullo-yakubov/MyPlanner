@@ -1,0 +1,69 @@
+@implements IDisposable
+@inject NavigationManager Navigation
+
+<nav class="bottom-nav" aria-label="Основная навигация" style="--active-index: @_activeIndex">
+    <span class="bottom-nav__indicator" aria-hidden="true"></span>
+    @for (var i = 0; i < Tabs.Length; i++)
+    {
+        var tab = Tabs[i];
+        var active = i == _activeIndex;
+        <a class="bottom-nav__item @(active ? "is-active" : null)" href="@tab.Href" aria-current="@(active ? "page" : null)">
+            <Icon Name="@tab.Icon" CssClass="bottom-nav__icon" />
+            <span>@tab.Title</span>
+        </a>
+    }
+</nav>
+
+@code {
+    private sealed record Tab(string Href, string Title, string Icon);
+
+    private static readonly Tab[] Tabs =
+    [
+        new("", "Сегодня", "home"),
+        new("tasks", "Задачи", "tasks"),
+        new("calendar", "Календарь", "calendar"),
+        new("prayer", "Намаз", "moon"),
+        new("more", "Ещё", "grid"),
+    ];
+
+    // Страницы, открываемые из вкладки «Ещё».
+    private static readonly string[] MoreRoutes = ["more", "settings", "profile", "timer", "goals", "habits", "notes", "sleep", "finance", "fitness", "analytics", "smart-plan", "weather", "ramadan", "dhikr", "study", "career", "people", "notifications", "backup"];
+
+    // Страницы, открываемые из вкладки «Задачи».
+    private static readonly string[] TaskRoutes = ["board", "matrix", "templates"];
+
+    private int _activeIndex;
+
+    protected override void OnInitialized()
+    {
+        _activeIndex = ResolveIndex(Navigation.Uri);
+        Navigation.LocationChanged += OnLocationChanged;
+    }
+
+    private int ResolveIndex(string uri)
+    {
+        var path = Navigation.ToBaseRelativePath(uri);
+        var segment = path.Split('/', '?', '#')[0];
+
+        if (MoreRoutes.Contains(segment, StringComparer.OrdinalIgnoreCase))
+        {
+            return Tabs.Length - 1;
+        }
+
+        if (TaskRoutes.Contains(segment, StringComparer.OrdinalIgnoreCase))
+        {
+            segment = "tasks";
+        }
+
+        var index = Array.FindIndex(Tabs, tab => string.Equals(tab.Href, segment, StringComparison.OrdinalIgnoreCase));
+        return Math.Max(index, 0);
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs args)
+    {
+        _activeIndex = ResolveIndex(args.Location);
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose() => Navigation.LocationChanged -= OnLocationChanged;
+}

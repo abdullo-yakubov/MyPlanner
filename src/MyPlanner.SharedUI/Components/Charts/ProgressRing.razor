@@ -1,0 +1,39 @@
+@{
+    var percent = Ui.Percent(Value, Max);
+}
+<figure class="chart-ring@(percent >= 100 ? " chart-ring--done" : null)">
+    <div class="chart-ring__dial">
+        <svg viewBox="0 0 42 42" role="img" aria-label="@Label: @(Max > 0 ? $"{Value} из {Max}" : "нет данных")">
+            <defs>
+                <linearGradient id="@_id" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stop-color="var(--accent)" />
+                    <stop offset="100%" stop-color="var(--accent-2)" />
+                </linearGradient>
+            </defs>
+            <circle cx="21" cy="21" r="15.9155" fill="none" stroke="var(--surface-2)" stroke-width="5" />
+            @if (percent > 0)
+            {
+                <circle class="chart-ring__value" cx="21" cy="21" r="15.9155" fill="none" stroke="url(#@_id)"
+                        stroke-width="5" stroke-dasharray="@percent @(100 - percent)" stroke-dashoffset="25" />
+            }
+        </svg>
+        <strong class="chart-ring__percent" aria-hidden="true">@(Max > 0 ? $"{percent}%" : "—")</strong>
+    </div>
+    <figcaption>
+        <span>@Label</span>
+        @if (Max > 0)
+        {
+            <small>@Value из @Max</small>
+        }
+    </figcaption>
+</figure>
+
+@code {
+    private readonly string _id = ChartData.NewId();
+
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+
+    [Parameter] public int Value { get; set; }
+
+    [Parameter] public int Max { get; set; }
+}

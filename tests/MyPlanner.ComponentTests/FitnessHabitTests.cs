@@ -7,7 +7,6 @@ using MyPlanner.Domain.Fitness;
 using MyPlanner.Domain.Habits;
 using MyPlanner.Domain.Time;
 using MyPlanner.SharedUI;
-using MyPlanner.SharedUI.Pages;
 using Xunit;
 
 namespace MyPlanner.ComponentTests;

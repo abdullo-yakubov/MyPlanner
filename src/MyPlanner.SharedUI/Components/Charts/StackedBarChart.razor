@@ -1,0 +1,52 @@
+@{
+    var max = Columns.Count == 0 ? 0 : Columns.Max(c => c.Values.Sum());
+}
+@if (max > 0)
+{
+    <div class="chart-bars chart-bars--stacked" role="img" aria-label="@Label">
+        @for (var c = 0; c < Columns.Count; c++)
+        {
+            var column = Columns[c];
+            <div class="chart-bars__column" style="--i: @c" title="@column.Label: @Format(column.Values.Sum())">
+                <div class="chart-bars__track">
+                    <div class="chart-bars__stack">
+                        @for (var i = 0; i < column.Values.Count; i++)
+                        {
+                            if (column.Values[i] > 0)
+                            {
+                                <div class="chart-bars__part"
+                                     style="height: @(ChartData.N(ChartData.Share(column.Values[i], max)))%; background: @ChartData.Color(i)"></div>
+                            }
+                        }
+                    </div>
+                </div>
+                <span class="chart-bars__label">@column.Label</span>
+            </div>
+        }
+    </div>
+    <ul class="chart-legend chart-legend--inline">
+        @for (var i = 0; i < Series.Count; i++)
+        {
+            var index = i;
+            <li>
+                <span class="chart-legend__dot" style="background: @ChartData.Color(index)"></span>
+                <span class="chart-legend__name">@Series[index]</span>
+                <span class="chart-legend__value">@Format(Columns.Sum(c => index < c.Values.Count ? c.Values[index] : 0))</span>
+            </li>
+        }
+    </ul>
+}
+else
+{
+    <p class="task__meta">Нет данных за период.</p>
+}
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+
+    [Parameter, EditorRequired] public IReadOnlyList<string> Series { get; set; } = [];
+
+    [Parameter, EditorRequired] public IReadOnlyList<StackColumn> Columns { get; set; } = [];
+
+    [Parameter] public Func<double, string> Format { get; set; } = ChartData.N;
+}

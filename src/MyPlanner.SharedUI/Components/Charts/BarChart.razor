@@ -1,0 +1,35 @@
+@* Столбцы растут по очереди (--i), самый высокий подсвечен. Подписи значений — только при малом числе столбцов. *@
+@{
+    var max = Points.Max(p => p.Value) ?? 0;
+    var labelled = Points.Count <= ChartData.MaxLabelledColumns;
+}
+<div class="chart-bars" role="img" aria-label="@Label. @ChartData.Describe(Points, Format)">
+    @for (var i = 0; i < Points.Count; i++)
+    {
+        var point = Points[i];
+        var isPeak = point.Value is { } peak && max > 0 && peak >= max;
+        <div class="chart-bars__column@(isPeak ? " chart-bars__column--peak" : null)" style="--i: @i"
+             title="@point.Label: @(point.Value is { } v ? Format(v) : "нет данных")">
+            <div class="chart-bars__track">
+                @if (point.Value is { } value && max > 0)
+                {
+                    <div class="chart-bars__fill" style="height: @(ChartData.N(ChartData.Share(value, max)))%">
+                        @if (labelled && value > 0)
+                        {
+                            <span class="chart-bars__value" aria-hidden="true">@Format(value)</span>
+                        }
+                    </div>
+                }
+            </div>
+            <span class="chart-bars__label">@point.Label</span>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+
+    [Parameter, EditorRequired] public IReadOnlyList<ChartPoint> Points { get; set; } = [];
+
+    [Parameter] public Func<double, string> Format { get; set; } = ChartData.N;
+}

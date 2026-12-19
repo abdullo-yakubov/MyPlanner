@@ -1,0 +1,334 @@
+@page "/tasks"
+@inherits PlannerPage
+@inject TaskService Planner
+@inject TimeProvider Clock
+@inject IJSRuntime Js
+
+<header class="page-header">
+    <h1>Задачи</h1>
+</header>
+
+<nav class="chips" aria-label="Другие виды задач">
+    <a class="chip" href="board">Канбан</a>
+    <a class="chip" href="matrix">Матрица</a>
+    <a class="chip" href="templates">Шаблоны</a>
+</nav>
+
+<fieldset class="segmented">
+    <legend>Список</legend>
+    @foreach (var (view, title) in Views)
+    {
+        <button type="button" class="segmented__option" data-view="@view"
+                aria-pressed="@(_view == view ? "true" : "false")"
+                @onclick="() => SelectViewAsync(view)">
+            @title
+        </button>
+    }
+</fieldset>
+
+<label class="field">
+    <span>Поиск</span>
+    <input type="search" value="@_search" @oninput="SearchAsync" />
+</label>
+
+<details class="filters">
+    <summary>Фильтры и сортировка</summary>
+    <div class="row">
+        <label class="field">
+            <span>Проект</span>
+            <select id="filter-project" @bind="_project" @bind:after="LoadAsync">
+                <option value="">Все</option>
+                @foreach (var project in _projects)
+                {
+                    <option value="@project">@project</option>
+                }
+            </select>
+        </label>
+        <label class="field">
+            <span>Тег</span>
+            <select @bind="_tag" @bind:after="LoadAsync">
+                <option value="">Все</option>
+                @foreach (var tag in _tags)
+                {
+                    <option value="@tag">#@tag</option>
+                }
+            </select>
+        </label>
+        <label class="field">
+            <span>Приоритет от</span>
+            <select @bind="_minPriority" @bind:after="LoadAsync">
+                <option value="@PlanPriority.None">Любой</option>
+                <option value="@PlanPriority.Low">Низкий</option>
+                <option value="@PlanPriority.Medium">Средний</option>
+                <option value="@PlanPriority.High">Высокий</option>
+            </select>
+        </label>
+        <label class="field">
+            <span>Сортировка</span>
+            <select id="sort" @bind="_sort" @bind:after="LoadAsync">
+                <option value="@TaskSort.DueDate">По сроку</option>
+                <option value="@TaskSort.Priority">По приоритету</option>
+                <option value="@TaskSort.Created">Сначала новые</option>
+                <option value="@TaskSort.Title">По названию</option>
+            </select>
+        </label>
+    </div>
+</details>
+
+@foreach (var reminder in _reminders)
+{
+    <p class="notice" data-reminder @key="reminder.Id">Напоминание: @reminder.Details.Title</p>
+}
+
+@if (Planner.CanUndo)
+{
+    <button type="button" class="button button--ghost" data-action="undo" @onclick="UndoAsync">Отменить последнее действие</button>
+}
+
+@if (Error is not null)
+{
+    <p class="form__error" role="alert">@Error</p>
+}
+
+@if (_loadError is not null)
+{
+    <StateView Kind="StateKind.Error" Title="Не удалось загрузить задачи" Message="@_loadError" OnRetry="LoadAsync" />
+}
+else if (_items is null)
+{
+    <SkeletonBlock />
+}
+else if (_items.Count == 0)
+{
+    <StateView Kind="StateKind.Empty" Title="@EmptyTitle" Message="@EmptyMessage" />
+}
+else
+{
+    @if (_items.Any(CanSwipe))
+    {
+        <p class="task__meta">Свайп вправо — выполнить, влево — перенести на завтра.</p>
+    }
+    <ul class="tasks">
+        @foreach (var task in _items)
+        {
+            <li class="card task" @key="task.Id">
+                <SwipeRow OnSwipeRight="() => SwipeCompleteAsync(task)" OnSwipeLeft="() => SwipePostponeAsync(task)">
+                    <p class="task__title">@task.Details.Title</p>
+                    @if (Ui.Describe(task.Details) is { Length: > 0 } details)
+                    {
+                        <p class="task__meta">@details</p>
+                    }
+                    @if (task.Checklist.Count > 0)
+                    {
+                        <p class="task__meta">Чек-лист: @task.Checklist.Count(i => i.IsDone) из @task.Checklist.Count</p>
+                    }
+                    @if (TaskViews.IsOverdue(task, Planner.Today))
+                    {
+                        <p class="form__error">Просрочена</p>
+                    }
+                    @if (TaskRules.NeedsRethink(task))
+                    {
+                        <p class="notice">Много переносов — изменить или разделить?</p>
+                    }
+                </SwipeRow>
+                <div class="task__actions">
+                    @if (_view == TaskView.Trash)
+                    {
+                        <button type="button" class="button button--ghost" data-action="restore"
+                                @onclick="() => RunAsync(() => Planner.RestoreAsync(task.Id, CancellationToken.None))">Восстановить</button>
+                        <button type="button" class="button button--ghost" data-action="delete" @onclick="() => DeleteAsync(task.Id)">
+                            @(_confirmDelete == task.Id ? "Точно удалить?" : "Удалить навсегда")
+                        </button>
+                    }
+                    else
+                    {
+                        @if (_view == TaskView.Archive)
+                        {
+                            <button type="button" class="button button--ghost" data-action="restore"
+                                    @onclick="() => RunAsync(() => Planner.RestoreAsync(task.Id, CancellationToken.None))">Из архива</button>
+                        }
+                        else if (task.Status == PlanStatus.Done)
+                        {
+                            <button type="button" class="button button--ghost" data-action="reopen"
+                                    @onclick="() => RunAsync(() => Planner.MoveToAsync(task.Id, PlanStatus.Todo, CancellationToken.None))">Вернуть в работу</button>
+                            <button type="button" class="button button--ghost" data-action="archive"
+                                    @onclick="() => RunAsync(() => Planner.ArchiveAsync(task.Id, CancellationToken.None))">В архив</button>
+                        }
+                        else
+                        {
+                            <button type="button" class="button" data-action="complete" @onclick="() => CompleteAsync(task.Id)">Выполнить</button>
+                        }
+                        <button type="button" class="button button--ghost" data-action="edit" @onclick="() => _editing = task.Id">Изменить</button>
+                        <details class="task__more">
+                            <summary class="button button--ghost">Ещё</summary>
+                            <div class="task__actions">
+                                @if (task.Status != PlanStatus.Done && _view != TaskView.Archive)
+                                {
+                                    <button type="button" class="button button--ghost" data-action="tomorrow"
+                                            @onclick="() => PostponeAsync(task.Id)">На завтра</button>
+                                }
+                                <button type="button" class="button button--ghost" data-action="trash"
+                                        @onclick="() => RunAsync(() => Planner.MoveToTrashAsync(task.Id, CancellationToken.None))">В корзину</button>
+                            </div>
+                        </details>
+                    }
+                </div>
+            </li>
+        }
+    </ul>
+}
+
+<FabButton Label="Быстрое добавление" OnClick="() => _sheetOpen = true" />
+
+<BottomSheet IsOpen="_sheetOpen" Title="Быстрое добавление" OnClose="() => _sheetOpen = false">
+    <QuickAdd OnSaved="SavedAsync" />
+</BottomSheet>
+
+<BottomSheet IsOpen="_editing is not null" Title="Задача" OnClose="() => _editing = null">
+    @if (_editing is { } editing)
+    {
+        <TaskEditor TaskId="editing" OnChanged="LoadAsync" />
+    }
+</BottomSheet>
+
+@code {
+    private static readonly (TaskView View, string Title)[] Views =
+    [
+        (TaskView.AllActive, "Все"),
+        (TaskView.Inbox, "Входящие"),
+        (TaskView.Today, "Сегодня"),
+        (TaskView.Upcoming, "Предстоящие"),
+        (TaskView.Completed, "Выполненные"),
+        (TaskView.Archive, "Архив"),
+        (TaskView.Trash, "Корзина"),
+    ];
+
+    private TaskView _view = TaskView.AllActive;
+    private TaskSort _sort = TaskSort.DueDate;
+    private PlanPriority _minPriority;
+    private string _search = string.Empty;
+    private string _project = string.Empty;
+    private string _tag = string.Empty;
+    private IReadOnlyList<PlanTask>? _items;
+    private IReadOnlyList<PlanTask> _reminders = [];
+    private string[] _projects = [];
+    private string[] _tags = [];
+    private Guid? _confirmDelete;
+    private Guid? _editing;
+    private bool _sheetOpen;
+    private string? _loadError;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private bool HasFilters => _search.Length > 0 || _project.Length > 0 || _tag.Length > 0 || _minPriority != PlanPriority.None;
+
+    private string EmptyTitle => HasFilters ? "Ничего не найдено" : _view switch
+    {
+        TaskView.Today => "На сегодня задач нет",
+        TaskView.Inbox => "Входящие пусты",
+        TaskView.Completed => "Пока ничего не выполнено",
+        TaskView.Archive => "Архив пуст",
+        TaskView.Trash => "Корзина пуста",
+        _ => "Задач пока нет",
+    };
+
+    private string EmptyMessage => HasFilters
+        ? "Измените поиск или сбросьте фильтры."
+        : _view is TaskView.Archive or TaskView.Trash or TaskView.Completed
+            ? "Здесь появятся задачи, когда вы их завершите, заархивируете или удалите."
+            : "Нажмите «+», чтобы добавить первую задачу.";
+
+    private TaskQuery CurrentQuery() => new(
+        _view,
+        _search,
+        _project.Length > 0 ? _project : null,
+        _tag.Length > 0 ? _tag : null,
+        _minPriority,
+        _sort);
+
+    private async Task LoadAsync()
+    {
+        var query = CurrentQuery();
+        var result = await Planner.QueryAsync(query, CancellationToken.None);
+        var all = await Planner.GetAllAsync(CancellationToken.None);
+
+        // Пока выполнялся запрос, пользователь мог выбрать другой список или изменить поиск.
+        if (query != CurrentQuery())
+        {
+            return;
+        }
+
+        _loadError = result.IsFailure ? result.Error.Message : null;
+        _items = result.IsSuccess ? result.Value : null;
+
+        if (all.IsSuccess)
+        {
+            var alive = all.Value.Where(t => !t.IsDeleted).ToArray();
+            _projects = alive.Select(t => t.Details.Project).OfType<string>()
+                .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase).ToArray();
+            _tags = alive.SelectMany(t => t.Details.Tags)
+                .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase).ToArray();
+            _reminders = TaskRules.DueReminders(alive, Ui.LocalNow(Clock));
+        }
+    }
+
+    private Task SelectViewAsync(TaskView view)
+    {
+        _view = view;
+        Error = null;
+        _confirmDelete = null;
+        return LoadAsync();
+    }
+
+    private Task SearchAsync(ChangeEventArgs args)
+    {
+        _search = args.Value?.ToString() ?? string.Empty;
+        return LoadAsync();
+    }
+
+    private async Task RunAsync(Func<Task<Result<PlanTask>>> action)
+    {
+        Report(await action());
+        _confirmDelete = null;
+        await LoadAsync();
+    }
+
+    private async Task CompleteAsync(Guid id)
+    {
+        await RunAsync(() => Planner.CompleteAsync(id, CancellationToken.None));
+        await Ui.VibrateAsync(Js);
+    }
+
+    private Task PostponeAsync(Guid id) =>
+        RunAsync(() => Planner.RescheduleAsync(id, Planner.Today.AddDays(1), CancellationToken.None));
+
+    private bool CanSwipe(PlanTask task) =>
+        task.Status != PlanStatus.Done && _view is not (TaskView.Trash or TaskView.Archive);
+
+    private Task SwipeCompleteAsync(PlanTask task) => CanSwipe(task) ? CompleteAsync(task.Id) : Task.CompletedTask;
+
+    private Task SwipePostponeAsync(PlanTask task) => CanSwipe(task) ? PostponeAsync(task.Id) : Task.CompletedTask;
+
+    private Task DeleteAsync(Guid id)
+    {
+        if (_confirmDelete != id)
+        {
+            _confirmDelete = id;
+            return Task.CompletedTask;
+        }
+
+        return RunAsync(() => Planner.DeletePermanentlyAsync(id, CancellationToken.None));
+    }
+
+    private async Task UndoAsync()
+    {
+        Report(await Planner.UndoAsync(CancellationToken.None));
+        await LoadAsync();
+    }
+
+    private Task SavedAsync()
+    {
+        _sheetOpen = false;
+        return LoadAsync();
+    }
+}

@@ -9,7 +9,8 @@
 | Infrastructure: SQLite, миграции, PBKDF2 | Собрано, тесты проходят |
 | SharedUI: дизайн-система, навигация, настройки, профиль, блокировка | Собрано; проверено тестами и веб-рендером, на Android не запускалось |
 | Mobile: Android-хост, SecureStorage, Connectivity | Собирается (Debug APK), на устройстве NOT RUN |
-| Тесты: unit, domain, integration, architecture, component | 325/325 PASS (весь каталог, 2026-12-13) |
+| Тесты: unit, domain, integration, architecture, component | 347/347 PASS (весь каталог, 2026-12-19, после переработки графиков и структуры SharedUI) |
+| Графики, StatTile, иконки, иконка приложения (2026-12-19) | Собрано, component-тесты проходят; на устройстве не проверялось |
 | CI workflows | Написано, не запускались |
 | Документация | Написано |
 | Системная биометрия | **Не реализовано** |

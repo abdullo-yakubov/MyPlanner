@@ -1,4 +1,22 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="456" height="456" viewBox="0 0 456 456">
-  <rect width="456" height="456" fill="#0B1220"/>
-  <path d="M120 238l72 72 148-160" fill="none" stroke="#4169E1" stroke-width="48" stroke-linecap="round" stroke-linejoin="round"/>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4B5CF0"/>
+      <stop offset="1" stop-color="#8B5CF6"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.3" cy="0.2" r="0.8">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <!-- Фон на всю площадь: форму (круг, сквиркл) задаёт лаунчер. Знак — в безопасной зоне адаптивной иконки. -->
+  <rect width="456" height="456" fill="url(#bg)"/>
+  <rect width="456" height="456" fill="url(#glow)"/>
+  <!-- Лист календаря с отметкой. -->
+  <rect x="140" y="150" width="176" height="166" rx="34" fill="#FFFFFF" fill-opacity="0.16" stroke="#FFFFFF" stroke-width="16"/>
+  <path d="M140 196h176" stroke="#FFFFFF" stroke-width="16"/>
+  <path d="M184 132v36M272 132v36" stroke="#FFFFFF" stroke-width="16" stroke-linecap="round"/>
+  <path d="M184 256l30 30 60-64" fill="none" stroke="#FFFFFF" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Искра: «умный» план. -->
+  <path d="M330 118l7 17 17 7-17 7-7 17-7-17-17-7 17-7z" fill="#FFFFFF"/>
 </svg>

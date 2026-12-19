@@ -6,8 +6,6 @@ using MyPlanner.Application.Abstractions;
 using MyPlanner.Application.Services;
 using MyPlanner.Domain.Settings;
 using MyPlanner.SharedUI;
-using MyPlanner.SharedUI.Components;
-using MyPlanner.SharedUI.Pages;
 using MyPlanner.SharedUI.State;
 using Xunit;
 
@@ -38,13 +36,17 @@ public sealed class ShellComponentTests : BunitContext
 
         var titles = nav.FindAll("a span").Select(span => span.TextContent.Trim());
 
-        Assert.Equal(["Сегодня", "Задачи", "Таймер", "Намаз", "Ещё"], titles);
+        Assert.Equal(["Сегодня", "Задачи", "Календарь", "Намаз", "Ещё"], titles);
     }
 
     [Theory]
     [InlineData("", "Сегодня")]
     [InlineData("prayer", "Намаз")]
     [InlineData("settings", "Ещё")]
+    [InlineData("weather", "Ещё")]
+    [InlineData("board", "Задачи")]
+    [InlineData("calendar", "Календарь")]
+    [InlineData("timer", "Ещё")]
     public void BottomNav_marks_the_tab_for_the_current_route(string route, string expectedTab)
     {
         var nav = Render<BottomNav>();

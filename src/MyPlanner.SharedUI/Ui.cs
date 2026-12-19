@@ -18,6 +18,15 @@ public static class Ui
 
     public static string Time(DateTime time) => time.ToString("HH:mm", CultureInfo.InvariantCulture);
 
+    /// <summary>Приветствие по времени суток.</summary>
+    public static string Greeting(DateTime localNow) => localNow.Hour switch
+    {
+        >= 5 and < 12 => "Доброе утро",
+        >= 12 and < 18 => "Добрый день",
+        >= 18 and < 23 => "Добрый вечер",
+        _ => "Доброй ночи",
+    };
+
     public static string Duration(int minutes) => minutes switch
     {
         < 60 => FormattableString.Invariant($"{minutes} мин"),
