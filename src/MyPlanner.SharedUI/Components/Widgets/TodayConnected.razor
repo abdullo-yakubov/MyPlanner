@@ -3,7 +3,7 @@
 @inject ConnectedService Connected
 @inject TimeProvider Clock
 
-<Card Title="Намаз">
+<Card Title="Намаз" Icon="crescent" Tone="emerald">
     @if (_next is not null)
     {
         <p data-next-prayer>@PrayerNames.DisplayName(_next.Name) — @Ui.Time(Ui.Local(_next.At))</p>
@@ -15,12 +15,12 @@
     }
     else
     {
-        <p>Загружаем…</p>
+        <p class="loading-text">Загружаем…</p>
     }
     <a href="prayer">Расписание намаза</a>
 </Card>
 
-<Card Title="Погода">
+<Card Title="Погода" Icon="weather" Tone="sky">
     @if (_weather is { } outcome)
     {
         <p data-weather>
@@ -41,7 +41,7 @@
     }
     else
     {
-        <p>Загружаем…</p>
+        <p class="loading-text">Загружаем…</p>
     }
     <a href="weather">Подробный прогноз</a>
 </Card>

@@ -103,3 +103,27 @@ public sealed class AndroidBiometricAuthenticator : IBiometricAuthenticator
         public void OnClick(IDialogInterface? dialog, int which) => completion.TrySetResult(false);
     }
 }
+
+/// <summary>
+/// Тактильный отклик через View.PerformHapticFeedback: не требует разрешения VIBRATE
+/// и автоматически отключается, если пользователь выключил вибрацию касаний в системе.
+/// </summary>
+public sealed class AndroidHapticFeedback : IHapticFeedback
+{
+    public void Confirm()
+    {
+        var activity = Platform.CurrentActivity;
+        if (activity is null)
+        {
+            return;
+        }
+
+        var kind = FeedbackConstants.VirtualKey;
+        if (OperatingSystem.IsAndroidVersionAtLeast(30))
+        {
+            kind = FeedbackConstants.Confirm;
+        }
+
+        activity.RunOnUiThread(() => activity.Window?.DecorView.PerformHapticFeedback(kind));
+    }
+}

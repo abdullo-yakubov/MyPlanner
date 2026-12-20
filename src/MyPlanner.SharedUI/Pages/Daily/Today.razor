@@ -1,27 +1,39 @@
 @page "/"
 @using MyPlanner.Domain.Goals
+@using MyPlanner.Domain.Habits
 @using MyPlanner.Domain.Personal
 @using MyPlanner.Domain.Scheduling
 @using MyPlanner.Domain.Sleep
 @inherits PlannerPage
+@inject IHapticFeedback Haptics
 @inject ProfileService Profiles
 @inject IConnectivityService Connectivity
 @inject TaskService Planner
 @inject FocusService Focus
 @inject RecordService Records
 @inject TimeProvider Time
+@inject NavigationManager Nav
 
 <header class="hero">
     <div class="hero__glow" aria-hidden="true"></div>
-    <p class="hero__eyebrow">@_date · @Ui.Time(Ui.LocalNow(Time))</p>
-    <h1 class="hero__title">@_greeting</h1>
-    <div class="hero__stats">
-        <span class="hero__stat"><Icon Name="check" /> <span data-progress>@_done из @_total</span></span>
-        <span class="hero__stat"><Icon Name="calendar" /> @_timeline.Count в расписании</span>
+    <div class="hero__body">
+        <p class="hero__eyebrow">@_date · @Ui.Time(Ui.LocalNow(Time))</p>
+        <h1 class="hero__title">@_greeting</h1>
+        <div class="hero__stats">
+            <span class="hero__stat"><Icon Name="check" /> <span data-progress>@_done из @_total</span></span>
+            <span class="hero__stat"><Icon Name="calendar" /> @_timeline.Count в расписании</span>
+        </div>
     </div>
     @if (_total > 0)
     {
-        <ProgressBar Label="Прогресс дня" Value="_done" Max="_total" />
+        var percent = Ui.Percent(_done, _total);
+        <div class="hero__ring@(percent >= 100 ? " hero__ring--done" : null)" style="--p: @percent" role="progressbar"
+             aria-label="Прогресс дня" aria-valuemin="0" aria-valuemax="@_total" aria-valuenow="@Math.Min(_done, _total)">
+            <span class="hero__ring-value" aria-hidden="true">
+                <strong>@percent%</strong>
+                <small>дня</small>
+            </span>
+        </div>
     }
 </header>
 
@@ -93,7 +105,13 @@
         <Card Title="Таймер" Icon="timer" Tone="rose">
             @if (_session is null)
             {
-                <p class="task__meta">Не запущен. <a href="timer">Открыть</a></p>
+                <p class="task__meta">Не запущен.</p>
+                <div class="quick-focus">
+                    <button type="button" class="button" data-action="quick-focus" @onclick="QuickFocusAsync">
+                        <Icon Name="play" /> Фокус @_preferences.WorkMinutes мин
+                    </button>
+                    <a class="quick-focus__link" href="timer">Настроить</a>
+                </div>
             }
             else
             {
@@ -141,11 +159,77 @@
             {
                 <p class="task__meta">Целей на эту неделю нет. <a href="goals">Добавить</a></p>
             }
-            @foreach (var goal in _goals)
+            else
             {
-                var progress = goal.Progress(_tasks);
-                <p @key="goal.Id">@goal.Title: @progress из @goal.Target</p>
-                <ProgressBar Label="@goal.Title" Value="progress" Max="goal.Target" />
+                var achieved = _goals.Count(g => g.Progress(_tasks) >= g.Target);
+                <p class="goals__summary">Достигнуто <strong>@achieved из @_goals.Count</strong></p>
+                <ul class="goals" data-card="goals">
+                    @foreach (var goal in _goals)
+                    {
+                        var progress = goal.Progress(_tasks);
+                        var done = progress >= goal.Target;
+                        <li @key="goal.Id" class="goal@(done ? " goal--done" : null)">
+                            <div class="goal__head">
+                                <span class="goal__title">
+                                    @if (done)
+                                    {
+                                        <span class="goal__check"><Icon Name="check" /></span>
+                                    }
+                                    @goal.Title
+                                </span>
+                                <span class="goal__count">@Math.Min(progress, goal.Target)<small>/@goal.Target</small></span>
+                            </div>
+                            <ProgressBar Label="@goal.Title" Value="progress" Max="goal.Target" />
+                            <span class="goal__percent">@(done ? "Готово" : $"{Ui.Percent(progress, goal.Target)}%")</span>
+                        </li>
+                    }
+                </ul>
+            }
+        </Card>
+    }
+
+    @if (Shows("streaks"))
+    {
+        <Card Title="Привычки сегодня" Icon="flame" Tone="amber" CssClass="bento__wide">
+            @if (_habits.Count == 0)
+            {
+                <p class="task__meta">Привычек пока нет. <a href="habits">Добавить первую</a></p>
+            }
+            else
+            {
+                var today = Planner.Today;
+                var best = _habits.Max(h => h.Streak(today));
+                @if (best > 0)
+                {
+                    <p class="streaks__summary">Лучшая серия — <strong>@Ui.Days(best)</strong></p>
+                }
+                <ul class="streaks" data-card="streaks">
+                    @foreach (var habit in _habits)
+                    {
+                        var streak = habit.Streak(today);
+                        var done = !habit.IsAvoid && habit.IsMarked(today);
+                        <li @key="habit.Id" class="streak@(done ? " streak--done" : null)">
+                            <span class="streak__flame@(streak > 0 ? " is-lit" : null)" aria-hidden="true"><Icon Name="flame" /></span>
+                            <span class="streak__body">
+                                <span class="streak__title">@habit.Title</span>
+                                <span class="streak__meta">@(streak > 0 ? $"Серия: {Ui.Days(streak)}" : habit.IsAvoid ? "Не делать" : "Начните серию сегодня")</span>
+                            </span>
+                            @if (habit.IsAvoid)
+                            {
+                                <span class="streak__badge">@(habit.IsMarked(today) ? "Срыв" : "Держусь")</span>
+                            }
+                            else if (done)
+                            {
+                                <span class="streak__check"><Icon Name="check" /></span>
+                            }
+                            else
+                            {
+                                <button type="button" class="streak__mark" data-action="mark-habit" aria-label="Отметить @habit.Title"
+                                        @onclick="() => MarkHabitAsync(habit.Id)"><Icon Name="check" /></button>
+                            }
+                        </li>
+                    }
+                </ul>
             }
         </Card>
     }
@@ -188,6 +272,7 @@
         ("next", "Ближайшее событие"),
         ("timeline", "Расписание на сегодня"),
         ("goals", "Цели недели"),
+        ("streaks", "Привычки сегодня"),
     ];
 
     private string _greeting = string.Empty;
@@ -197,6 +282,7 @@
     private IReadOnlyList<PlanTask> _tasks = [];
     private IReadOnlyList<PlanTask> _reminders = [];
     private IReadOnlyList<Goal> _goals = [];
+    private IReadOnlyList<Habit> _habits = [];
     private IReadOnlyList<(DateTime At, string Title)> _timeline = [];
     private PlanTask[] _top = [];
     private Occurrence? _next;
@@ -234,10 +320,7 @@
 
         _tasks = OrEmpty(await Planner.GetAllAsync(CancellationToken.None));
         var active = _tasks.Where(t => TaskViews.IsInView(t, TaskView.AllActive, today)).ToArray();
-        var doneToday = _tasks.Count(t =>
-            !t.IsDeleted && t.CompletedAtUtc is { } done && DateOnly.FromDateTime(Ui.Local(done)) == today);
-        _done = doneToday;
-        _total = doneToday + active.Count(t => t.Details.DueDate is { } due && due <= today);
+        (_done, _total) = TaskViews.Progress(_tasks, today, utc => DateOnly.FromDateTime(Ui.Local(utc)));
         _reminders = TaskRules.DueReminders(active, now);
 
         var plans = OrEmpty(await Records.ListAsync<DayPlan>(CancellationToken.None));
@@ -262,13 +345,47 @@
             .Where(g => g.Period == GoalPeriod.Week && g.PeriodStart == weekStart)
             .ToArray();
 
+        // Сначала неотмеченные, затем по длине серии: так видно, что осталось сделать.
+        _habits = OrEmpty(await Records.ListAsync<Habit>(CancellationToken.None))
+            .Where(h => h.IsScheduled(today))
+            .OrderBy(h => !h.IsAvoid && h.IsMarked(today))
+            .ThenByDescending(h => h.Streak(today))
+            .Take(5)
+            .ToArray();
+
         var session = await Focus.GetActiveAsync(CancellationToken.None);
         _session = session.IsSuccess ? session.Value : null;
     }
 
     private async Task CompleteAsync(Guid id)
     {
-        Report(await Planner.CompleteAsync(id, CancellationToken.None));
+        if (Report(await Planner.CompleteAsync(id, CancellationToken.None)))
+        {
+            Haptics.Confirm();
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task QuickFocusAsync()
+    {
+        if (Report(await Focus.StartAsync(null, _preferences.WorkMinutes, CancellationToken.None)))
+        {
+            Haptics.Confirm();
+            Nav.NavigateTo("timer");
+        }
+    }
+
+    private async Task MarkHabitAsync(Guid id)
+    {
+        var today = Planner.Today;
+        var changed = await Records.ChangeAsync<Habit>(
+            id, h => h.IsMarked(today) ? Result.Ok(h) : h.Toggle(today, today), CancellationToken.None);
+        if (Report(changed))
+        {
+            Haptics.Confirm();
+        }
+
         await LoadAsync();
     }
 

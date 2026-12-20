@@ -1,22 +1,29 @@
 # Project State
 
-Обновлено: 2026-12-19. Статус V0.1.0: **PARTIAL**, версия не объявлена.
+Обновлено: 2026-12-20. Статус V0.1.0: **PARTIAL**, версия не объявлена.
 
 ## Статус проверок
 | Проверка | Статус | Комментарий |
 |---|---|---|
 | dotnet restore | PASS | `MyPlanner.Core.slnf` (всё, кроме Mobile) |
 | dotnet build | PASS | 0 предупреждений, 0 ошибок |
-| dotnet test | PASS | 347/347: domain 135, unit 56, component 42, integration 103, architecture 11 (`verify.ps1`, 2026-12-19, после переработки графиков и структуры SharedUI) |
+| dotnet test | PASS | 361/361: domain 136, unit 56, component 55, integration 103, architecture 11 (`verify.ps1`, 2026-12-20, после UX-пакета: фокус, серии, пустые состояния, тактильный отклик, виджет) |
 | dotnet format --verify-no-changes | PASS | |
 | Уязвимые NuGet-пакеты | PASS | не найдены (без Mobile) |
 | Миграции SQLite | PASS | integration-тесты на временной базе |
 | Сохранение настроек после перезапуска | PARTIAL | проверено новым DI-контейнером поверх той же базы, не перезапуском приложения |
 | Навигация и темы | PARTIAL | component-тесты и скриншоты веб-рендера `SharedUI` на 390px (светлая и тёмная тема); на Android не проверялись |
-| Android Debug build | PASS | 2026-12-13: 0 предупреждений, 0 ошибок; APK `com.myplanner.app` 0.1.0 (arm64-v8a, x86_64), отладочная подпись проверена `apksigner` |
+| Android Debug build | BLOCKED (2026-12-20) | XA0031: на машине не найден JDK 11+; изменения виджета и тактильного отклика не собраны под Android. Последний PASS 2026-12-13: 0 предупреждений, 0 ошибок; APK `com.myplanner.app` 0.1.0 (arm64-v8a, x86_64), отладочная подпись проверена `apksigner` |
 | Запуск приложения | NOT RUN | нет подключённого устройства |
 | Устройство через ADB | BLOCKED | ADB установлен, `adb devices` не показывает устройств |
 | GitHub Actions | NOT RUN | git-репозиторий локальный, remote не настроен, push не выполнялся |
+
+## UX-пакет 2026-12-20: **PARTIAL**
+
+- «Фокус 25 мин» одним касанием на «Сегодня», карточка серий привычек, пустые состояния с действием и иконкой — component-тесты PASS, веб-рендер проверен.
+- Тактильный отклик (`IHapticFeedback`) и виджет «Прогресс дня» (`DayProgressWidget`, расчёт `TaskViews.Progress` покрыт domain-тестом) — Android-сборка BLOCKED (нет JDK), на устройстве NOT RUN.
+- `app.css` разделён на 10 файлов-слоёв; содержимое сверено скриптом, скриншоты до/после совпадают (кроме часов).
+- `scripts/screenshots.ps1` — PASS локально (6 экранов); CI-задача `screenshots` написана, не запускалась. Эталонное сравнение — запланировано.
 
 ## V0.2.0 Planning: **PARTIAL**, версия не объявлена
 

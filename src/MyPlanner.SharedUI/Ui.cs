@@ -37,6 +37,20 @@ public static class Ui
     /// <summary>Доля в процентах для CSS, всегда от 0 до 100.</summary>
     public static int Percent(int value, int total) => total <= 0 ? 0 : (int)Math.Clamp(value * 100L / total, 0, 100);
 
+    /// <summary>«1 день», «3 дня», «11 дней» — склонение по правилам русского языка.</summary>
+    public static string Days(int count)
+    {
+        var tens = Math.Abs(count) % 100;
+        var units = tens % 10;
+        var word = tens is >= 11 and <= 14 ? "дней" : units switch
+        {
+            1 => "день",
+            2 or 3 or 4 => "дня",
+            _ => "дней",
+        };
+        return string.Create(CultureInfo.InvariantCulture, $"{count} {word}");
+    }
+
     /// <summary>Текущее местное время в часовом поясе приложения.</summary>
     public static DateTime LocalNow(TimeProvider clock) => Local(clock.GetUtcNow());
 

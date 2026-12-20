@@ -1,0 +1,53 @@
+/* MyPlanner Aurora — Основа: сброс, оболочка, типографика, иконки. Подключается из app.css. */
+
+* { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
+
+body {
+    margin: 0;
+    font-family: "Inter", "Segoe UI Variable", "Segoe UI", Roboto, system-ui, -apple-system, sans-serif;
+    font-size: 1rem;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+}
+
+.app {
+    position: relative;
+    min-height: 100vh;
+    min-height: 100dvh;
+    background:
+        radial-gradient(60rem 30rem at 0% -10%, var(--bg-glow-1), transparent 60%),
+        radial-gradient(40rem 30rem at 110% 10%, var(--bg-glow-2), transparent 60%),
+        var(--bg);
+    background-attachment: fixed;
+    color: var(--text);
+    transition: background-color var(--duration-base) ease, color var(--duration-base) ease;
+}
+
+.app__content {
+    max-width: 430px;
+    margin: 0 auto;
+    padding: calc(var(--space-5) + env(safe-area-inset-top)) var(--space-4)
+        calc(var(--nav-height) + var(--space-6) * 2 + env(safe-area-inset-bottom));
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+}
+
+h1 { font-size: 1.75rem; line-height: 1.2; letter-spacing: -0.02em; font-weight: 800; margin: 0; }
+h2 { letter-spacing: -0.01em; }
+p { margin: 0; }
+a { color: var(--accent); text-underline-offset: 3px; }
+strong { font-weight: 700; }
+
+.icon {
+    width: 1.25rem;
+    height: 1.25rem;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.9;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}

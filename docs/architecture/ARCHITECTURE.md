@@ -64,7 +64,7 @@ src/
 │  │  └─ Hub/                   «Ещё» и страница «не найдено»
 │  ├─ State/                    Состояние интерфейса (тема, плотность, анимации)
 │  ├─ Ui.cs, FinanceUi.cs       Форматирование для экрана (даты, длительности, суммы)
-│  └─ wwwroot/css/app.css       Дизайн-система «Aurora»: токены, компоненты, графики, анимации
+│  └─ wwwroot/css/              Дизайн-система «Aurora»: app.css подключает слои tokens…motion
 └─ MyPlanner.Mobile/            MAUI-хост: платформенные сервисы, уведомления, виджеты, иконка и заставка
 tests/                          Domain · Unit · Component (bUnit) · Integration (SQLite) · Architecture
 tools/WebPreview/               Просмотр SharedUI в браузере на временной базе (для разработки)

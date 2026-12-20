@@ -1,5 +1,6 @@
 @page "/matrix"
 @inherits PlannerPage
+@inject IHapticFeedback Haptics
 @inject TaskService Planner
 
 <header class="page-header">
@@ -52,7 +53,11 @@
 
     private async Task CompleteAsync(Guid id)
     {
-        Report(await Planner.CompleteAsync(id, CancellationToken.None));
+        if (Report(await Planner.CompleteAsync(id, CancellationToken.None)))
+        {
+            Haptics.Confirm();
+        }
+
         await LoadAsync();
     }
 }

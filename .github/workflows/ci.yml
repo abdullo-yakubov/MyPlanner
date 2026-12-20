@@ -53,3 +53,24 @@ jobs:
             if ($output -match 'has the following vulnerable packages') { $failed = $true }
           }
           if ($failed) { throw 'Vulnerable packages found.' }
+
+  screenshots:
+    runs-on: ubuntu-latest
+    needs: build-test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Capture UI screenshots
+        shell: pwsh
+        run: ./scripts/screenshots.ps1
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-screenshots
+          path: artifacts/screenshots/*.png
+          if-no-files-found: warn

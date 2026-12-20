@@ -1,0 +1,140 @@
+/* MyPlanner Aurora — Навигация: нижняя панель, FAB, шторка. Подключается из app.css. */
+
+/* Нижняя навигация: плавающая «стеклянная» панель. */
+.bottom-nav {
+    position: fixed;
+    z-index: 3;
+    inset: auto var(--space-3) calc(var(--space-3) + env(safe-area-inset-bottom)) var(--space-3);
+    max-width: calc(430px - var(--space-6));
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    padding: var(--space-1);
+    background: var(--surface-glass);
+    backdrop-filter: blur(18px) saturate(1.6);
+    -webkit-backdrop-filter: blur(18px) saturate(1.6);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    box-shadow: var(--shadow-md);
+}
+
+.bottom-nav__indicator {
+    position: absolute;
+    top: var(--space-1);
+    bottom: var(--space-1);
+    left: var(--space-1);
+    width: calc((100% - var(--space-2)) / 5);
+    transform: translateX(calc(var(--active-index) * 100%));
+    transition: transform 420ms var(--ease-spring);
+    pointer-events: none;
+}
+
+.bottom-nav__indicator::before {
+    content: "";
+    position: absolute;
+    inset: 2px;
+    border-radius: var(--radius-pill);
+    background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 24%, transparent), color-mix(in srgb, var(--accent) 10%, transparent));
+    border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+    box-shadow: 0 4px 16px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+/* Светящаяся метка над активной вкладкой. */
+.bottom-nav__indicator::after {
+    content: "";
+    position: absolute;
+    top: -3px;
+    left: 50%;
+    width: 1.25rem;
+    height: 3px;
+    border-radius: var(--radius-pill);
+    background: var(--accent-gradient);
+    box-shadow: 0 0 10px var(--accent);
+    transform: translateX(-50%);
+}
+
+.bottom-nav__item {
+    position: relative;
+    min-height: calc(var(--nav-height) - var(--space-2));
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.6875rem;
+    font-weight: 500;
+    letter-spacing: 0.01em;
+    transition: color var(--duration-base) ease;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.bottom-nav__item:hover { color: var(--text); }
+.bottom-nav__item.is-active { color: var(--accent); font-weight: 700; }
+.bottom-nav__item.is-active .bottom-nav__icon { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--accent) 55%, transparent)); }
+.bottom-nav__icon { width: 1.5rem; height: 1.5rem; transition: transform var(--duration-base) var(--ease-spring); }
+.bottom-nav__item.is-active .bottom-nav__icon { transform: translateY(-1px) scale(1.08); animation: tab-bounce 420ms var(--ease-spring); }
+
+@keyframes tab-bounce { 0% { transform: scale(0.8); } 60% { transform: translateY(-3px) scale(1.15); } }
+
+/* Плавающая кнопка. */
+.fab {
+    position: fixed;
+    z-index: 3;
+    right: max(var(--space-4), calc(50% - 215px + var(--space-4)));
+    bottom: calc(var(--nav-height) + var(--space-6) + env(safe-area-inset-bottom));
+    width: 3.75rem;
+    height: 3.75rem;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: 1.25rem;
+    background: var(--accent-gradient);
+    color: #fff;
+    cursor: pointer;
+    box-shadow: var(--shadow-glow);
+    animation: pop var(--duration-slow) var(--ease-spring);
+    transition: transform var(--duration-base) var(--ease-spring), border-radius var(--duration-base) ease;
+}
+
+.fab .icon { width: 1.75rem; height: 1.75rem; stroke-width: 2.4; transition: transform var(--duration-base) var(--ease-spring); }
+.fab:hover { border-radius: 50%; }
+.fab:hover .icon { transform: rotate(90deg); }
+.fab:active { transform: scale(0.9); }
+
+@keyframes pop { from { opacity: 0; transform: scale(0.6); } }
+
+/* Нижняя шторка. */
+.sheet-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 4;
+    background: rgb(3 7 18 / 55%);
+    backdrop-filter: blur(3px);
+    animation: fade-in var(--duration-base) ease;
+}
+
+.sheet {
+    position: fixed;
+    inset: auto 0 0 0;
+    max-width: 430px;
+    margin: 0 auto;
+    max-height: 85dvh;
+    overflow-y: auto;
+    z-index: 5;
+    background: var(--surface);
+    border-radius: 1.75rem 1.75rem 0 0;
+    padding: var(--space-3) var(--space-5) calc(var(--space-6) + env(safe-area-inset-bottom));
+    box-shadow: 0 -12px 40px rgb(0 0 0 / 25%);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    animation: sheet-in 420ms var(--ease-out);
+}
+
+.sheet__handle { width: 2.75rem; height: 5px; margin: 0 auto; border-radius: var(--radius-pill); background: var(--border); }
+.sheet__header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+
+@keyframes sheet-in { from { transform: translateY(100%); } }
+@keyframes fade-in { from { opacity: 0; } }

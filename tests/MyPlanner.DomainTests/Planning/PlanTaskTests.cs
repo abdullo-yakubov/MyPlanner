@@ -111,6 +111,22 @@ public sealed class PlanTaskTests
         Assert.Equal(expected, TaskViews.Quadrant(task, Today));
     }
 
+    [Fact]
+    public void Day_progress_counts_done_today_and_open_due_tasks_only()
+    {
+        var doneToday = Create(new TaskDraft { Title = "Готово" }).Complete(Today, Now).Value.Completed;
+        var doneYesterday = Create(new TaskDraft { Title = "Вчера" }).Complete(Today, Now.AddDays(-1)).Value.Completed;
+        var overdue = Create(new TaskDraft { Title = "Долг", DueDate = Today.AddDays(-2) });
+        var dueToday = Create(new TaskDraft { Title = "Сегодня", DueDate = Today });
+        var later = Create(new TaskDraft { Title = "Потом", DueDate = Today.AddDays(1) });
+        var undated = Create(new TaskDraft { Title = "Без срока" });
+
+        var progress = TaskViews.Progress(
+            [doneToday, doneYesterday, overdue, dueToday, later, undated], Today, utc => DateOnly.FromDateTime(utc.UtcDateTime));
+
+        Assert.Equal(new DayProgress(1, 3), progress);
+    }
+
     private static PlanTask Create(TaskDraft draft) => PlanTask.Create(draft, Now).Value;
 
     private static TaskDraft Recurring(RecurrenceFrequency frequency, DateOnly due) => new()

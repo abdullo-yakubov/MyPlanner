@@ -82,7 +82,8 @@ else
     var visible = Note.Filter(_notes, _search, _category, _archived);
     @if (visible.Count == 0)
     {
-        <StateView Kind="StateKind.Empty" Title="Заметок нет" Message="Здесь можно быстро записать мысль и позже превратить её в задачу." />
+        <StateView Kind="StateKind.Empty" Title="Заметок нет" Message="Здесь можно быстро записать мысль и позже превратить её в задачу."
+                   Icon="note" ActionText="Написать заметку" ActionFor="note-input" />
     }
 
     <ul class="tasks">

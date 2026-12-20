@@ -21,4 +21,17 @@ public sealed class UiFormattingTests
 
         Assert.Equal(expected, Ui.Greeting(localNow));
     }
+
+    [Theory]
+    [InlineData(1, "1 день")]
+    [InlineData(2, "2 дня")]
+    [InlineData(4, "4 дня")]
+    [InlineData(5, "5 дней")]
+    [InlineData(11, "11 дней")]
+    [InlineData(14, "14 дней")]
+    [InlineData(21, "21 день")]
+    [InlineData(22, "22 дня")]
+    [InlineData(112, "112 дней")]
+    public void Days_uses_russian_plural_forms(int count, string expected) =>
+        Assert.Equal(expected, Ui.Days(count));
 }

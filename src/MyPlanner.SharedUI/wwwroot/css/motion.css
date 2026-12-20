@@ -1,0 +1,11 @@
+/* MyPlanner Aurora — Сокращённое движение. Подключается последним, чтобы перекрыть анимации. Подключается из app.css. */
+
+/* Reduced motion: настройка приложения или системы. */
+.app[data-motion="reduced"] *, .app[data-motion="reduced"] *::before, .app[data-motion="reduced"] *::after {
+    animation: none !important;
+    transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+}

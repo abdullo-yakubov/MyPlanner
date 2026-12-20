@@ -27,6 +27,9 @@ public enum EisenhowerQuadrant
     Eliminate = 3,
 }
 
+/// <summary>Прогресс дня: выполнено сегодня из выполненных и открытых со сроком до сегодня.</summary>
+public readonly record struct DayProgress(int Done, int Total);
+
 public sealed record TaskQuery(
     TaskView View,
     string? Search = null,
@@ -63,6 +66,29 @@ public static class TaskViews
             TaskView.AllActive => !done,
             _ => false,
         };
+    }
+
+    /// <summary>Единый расчёт для экрана «Сегодня» и виджета. <paramref name="localDate"/> переводит UTC в локальную дату.</summary>
+    public static DayProgress Progress(IEnumerable<PlanTask> tasks, DateOnly today, Func<DateTimeOffset, DateOnly> localDate)
+    {
+        ArgumentNullException.ThrowIfNull(tasks);
+        ArgumentNullException.ThrowIfNull(localDate);
+
+        var done = 0;
+        var open = 0;
+        foreach (var task in tasks)
+        {
+            if (!task.IsDeleted && task.CompletedAtUtc is { } completed && localDate(completed) == today)
+            {
+                done++;
+            }
+            else if (IsInView(task, TaskView.AllActive, today) && task.Details.DueDate <= today)
+            {
+                open++;
+            }
+        }
+
+        return new DayProgress(done, done + open);
     }
 
     public static bool IsOverdue(PlanTask task, DateOnly today)

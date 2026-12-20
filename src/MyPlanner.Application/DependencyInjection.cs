@@ -34,6 +34,7 @@ public static class DependencyInjection
         services.TryAddSingleton<Device.IBiometricAuthenticator, Device.UnsupportedDevice>();
         services.TryAddSingleton<Device.IWidgetPublisher, Device.UnsupportedDevice>();
         services.TryAddSingleton<Device.ISpeechInput, Device.UnsupportedDevice>();
+        services.TryAddSingleton<Device.IHapticFeedback, Device.UnsupportedDevice>();
         services.TryAddSingleton<Notifications.INotificationScheduler, Notifications.UnsupportedNotificationScheduler>();
         services.AddSingleton<Notifications.ReminderService>();
 

@@ -29,8 +29,21 @@ public interface ISpeechInput
     Task<string?> ListenAsync(string prompt, CancellationToken cancellationToken);
 }
 
-/// <summary>Текст виджетов главного экрана.</summary>
-public sealed record WidgetSnapshot(string Tasks, string NextPrayer, string DaySchedule);
+/// <summary>
+/// Короткий тактильный отклик на завершённое действие (задача выполнена, привычка отмечена).
+/// Уважает системные настройки вибрации и не требует разрешений.
+/// </summary>
+public interface IHapticFeedback
+{
+    void Confirm();
+}
+
+/// <summary>
+/// Текст виджетов главного экрана. DayDone / DayTotal — прогресс задач дня для виджета-кольца
+/// (только числа, поэтому безопасно показывать и при включённом PIN-коде).
+/// </summary>
+public sealed record WidgetSnapshot(
+    string Tasks, string NextPrayer, string DaySchedule, int DayDone = 0, int DayTotal = 0, string Stamp = "");
 
 public interface IWidgetPublisher
 {
@@ -38,7 +51,7 @@ public interface IWidgetPublisher
 }
 
 /// <summary>Заглушка для платформ без этих функций (тесты, будущий веб-хост).</summary>
-public sealed class UnsupportedDevice : IDeviceFeatures, IBiometricAuthenticator, IWidgetPublisher, ISpeechInput
+public sealed class UnsupportedDevice : IDeviceFeatures, IBiometricAuthenticator, IWidgetPublisher, ISpeechInput, IHapticFeedback
 {
     public bool SupportsKeepScreenOn => false;
 
@@ -57,6 +70,10 @@ public sealed class UnsupportedDevice : IDeviceFeatures, IBiometricAuthenticator
     public bool IsSupported => false;
 
     public Task<string?> ListenAsync(string prompt, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
+
+    public void Confirm()
+    {
+    }
 }
 
 /// <summary>

@@ -202,7 +202,7 @@
     <h2>История</h2>
     @if (book.Entries.Count == 0)
     {
-        <StateView Kind="StateKind.Empty" Title="Операций пока нет" />
+        <StateView Kind="StateKind.Empty" Title="Операций пока нет" Icon="wallet" ActionText="Записать операцию" ActionFor="tx-amount" />
     }
     <ul class="tasks">
         @{ var transactionIds = book.Transactions.Select(t => t.Id).ToHashSet(); }

@@ -1,0 +1,41 @@
+/* MyPlanner Aurora — Подключённые разделы (V0.3.0). Подключается из app.css. */
+
+/* V0.3.0: подключённые разделы */
+.freshness { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; font-size: 0.8125rem; color: var(--text-muted); }
+.freshness[data-stale] { color: var(--warning); }
+.weather__now { display: flex; align-items: baseline; gap: var(--space-4); flex-wrap: wrap; }
+.weather__now strong { font-size: 3rem; font-weight: 800; letter-spacing: -0.03em; line-height: 1; }
+.weather__hours { display: flex; gap: var(--space-3); overflow-x: auto; padding-bottom: var(--space-2); scroll-snap-type: x proximity; }
+.weather__hours > * { flex: none; scroll-snap-align: start; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--surface-2); text-align: center; }
+.rows { list-style: none; margin: 0; padding: 0; }
+.rows > .row { justify-content: space-between; gap: var(--space-4); padding: var(--space-2) 0; border-bottom: 1px solid var(--border); }
+.rows > .row:last-child { border-bottom: 0; }
+/* Время намаза — в одной колонке независимо от длины названия и наличия кнопки. */
+.rows > .row[data-prayer] { display: grid; grid-template-columns: minmax(0, 1fr) 3.5rem 7.5rem; align-items: center; column-gap: var(--space-3); }
+.rows > .row[data-prayer] > strong { font-variant-numeric: tabular-nums; }
+.rows > .row[data-prayer] > .task__meta { grid-column: 1 / -1; order: 1; }
+.rows > .row[data-prayer] > .chip { grid-column: 3; justify-self: end; }
+.task__meta:empty { display: none; }
+/* Закрытый details не должен держать отступ под скрытым содержимым. */
+details.card:not([open]) { gap: 0; }
+.table-scroll { overflow-x: auto; }
+.schedule { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
+.schedule > .row { justify-content: space-between; gap: var(--space-4); padding: var(--space-3); border-radius: var(--radius-md); background: var(--surface-2); }
+table.schedule { display: table; width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 0.875rem; }
+table.schedule th { color: var(--text-muted); font-weight: 600; text-align: left; padding: var(--space-2) var(--space-1); }
+table.schedule td { padding: var(--space-2) var(--space-1); border-top: 1px solid var(--border); }
+.day-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: var(--space-1); }
+.dhikr { display: grid; gap: var(--space-4); justify-items: center; }
+
+.dhikr__tap {
+    width: 13rem;
+    height: 13rem;
+    border-radius: 50%;
+    font-size: 3.25rem;
+    font-weight: 800;
+    touch-action: manipulation;
+    box-shadow: var(--shadow-glow), inset 0 -8px 24px rgb(0 0 0 / 15%);
+    transition: transform var(--duration-fast) var(--ease-spring);
+}
+
+.dhikr__tap:active { transform: scale(0.92); }

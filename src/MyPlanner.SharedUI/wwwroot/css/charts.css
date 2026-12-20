@@ -1,0 +1,101 @@
+/* MyPlanner Aurora — Графики. Подключается из app.css. */
+
+/* Графики. Объявлены на .app, а не на :root: цвета темы (--accent и др.) задаются на .app,
+   и var() в :root был бы пустым — сегменты становились прозрачными. */
+.app {
+    --chart-1: var(--accent);
+    --chart-2: var(--success);
+    --chart-3: var(--warning);
+    --chart-4: var(--danger);
+    --chart-5: #8b5cf6;
+    --chart-6: var(--text-muted);
+}
+
+/* Столбцы: градиентная заливка, рост по очереди (--i), пик подсвечен свечением. */
+.chart-bars { display: flex; gap: 4px; align-items: stretch; height: 9.5rem; padding-top: 1rem; }
+.chart-bars__column { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.chart-bars__track { flex: 1; position: relative; display: flex; flex-direction: column-reverse; background: color-mix(in srgb, var(--surface-2) 70%, transparent); border-radius: 8px; }
+.chart-bars__fill {
+    position: relative;
+    border-radius: 8px;
+    background: linear-gradient(180deg, var(--accent-2), var(--accent));
+    opacity: 0.72;
+    transform-origin: bottom;
+    animation: grow-up var(--duration-slow) var(--ease-spring) both;
+    animation-delay: calc(var(--i, 0) * 45ms);
+    transition: opacity var(--duration-fast) ease;
+}
+.chart-bars__column--peak .chart-bars__fill { opacity: 1; box-shadow: 0 0 14px color-mix(in srgb, var(--accent) 55%, transparent); }
+.chart-bars__column:hover .chart-bars__fill { opacity: 1; }
+.chart-bars__value {
+    position: absolute;
+    bottom: 100%;
+    left: 50%;
+    transform: translate(-50%, -2px);
+    font-size: 0.625rem;
+    font-weight: 700;
+    color: var(--text-muted);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    animation: fade-in var(--duration-base) ease both;
+    animation-delay: calc(var(--i, 0) * 45ms + 300ms);
+}
+.chart-bars__column--peak .chart-bars__value { color: var(--accent); }
+.chart-bars__label { font-size: 0.65rem; color: var(--text-muted); text-align: center; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.chart-bars--stacked .chart-bars__track { overflow: hidden; }
+.chart-bars__stack { display: flex; flex-direction: column-reverse; height: 100%; transform-origin: bottom; animation: grow-up var(--duration-slow) var(--ease-out) both; animation-delay: calc(var(--i, 0) * 45ms); }
+.chart-bars__part + .chart-bars__part { box-shadow: inset 0 -1px 0 var(--surface); }
+
+/* Линия: заливка под линией, сетка, точка последнего значения. */
+.chart-line-wrap { position: relative; }
+.chart-line { display: block; width: 100%; height: 8rem; overflow: visible; }
+.chart-spark { display: block; width: 100%; height: 2.25rem; overflow: visible; }
+.chart-line__grid { stroke: var(--border); stroke-width: 1; stroke-dasharray: 3 4; }
+.chart-line__stroke { stroke-dasharray: 1000; animation: draw 1.2s var(--ease-out) both; filter: drop-shadow(0 2px 4px color-mix(in srgb, var(--accent) 40%, transparent)); }
+.chart-line__area { animation: fade-in 900ms ease both 300ms; }
+.chart-line__dot {
+    position: absolute;
+    width: 0.625rem;
+    height: 0.625rem;
+    border-radius: 50%;
+    background: var(--accent);
+    border: 2px solid var(--surface);
+    transform: translate(-50%, -50%);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 50%, transparent);
+    animation: pop var(--duration-base) var(--ease-spring) both 1s, beacon 2.4s ease-out 1.4s 3;
+}
+.chart-line-wrap--compact .chart-line__dot { width: 0.5rem; height: 0.5rem; }
+
+/* Кольцевая диаграмма: итог в центре, сегменты рисуются по очереди. */
+.chart-donut { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: center; }
+.chart-donut__ring { position: relative; width: 8.5rem; height: 8.5rem; flex: none; }
+.chart-donut__ring svg { width: 100%; height: 100%; animation: spin-in var(--duration-slow) var(--ease-out); }
+.chart-donut__slice { stroke-linecap: round; animation: ring-in 900ms var(--ease-out) both; animation-delay: calc(var(--i, 0) * 90ms); }
+.chart-donut__center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; line-height: 1.1; }
+.chart-donut__center strong { font-size: 0.85rem; font-weight: 800; font-variant-numeric: tabular-nums; max-width: 58%; overflow-wrap: anywhere; text-wrap: balance; }
+.chart-donut__center span { font-size: 0.6875rem; color: var(--text-muted); }
+
+.chart-legend { list-style: none; margin: var(--space-2) 0 0; padding: 0; font-size: 0.85rem; display: flex; flex-direction: column; gap: var(--space-2); flex: 1; min-width: 10rem; }
+.chart-legend > li { display: flex; align-items: center; gap: var(--space-2); }
+.chart-legend--inline { flex-direction: row; flex-wrap: wrap; column-gap: var(--space-4); }
+.chart-legend__dot { flex: none; display: inline-block; width: 0.7rem; height: 0.7rem; border-radius: 4px; }
+.chart-legend__name { flex: 1; min-width: 0; }
+.chart-legend--inline .chart-legend__name { flex: none; }
+.chart-legend__value { color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Кольца прогресса: градиент, свечение, 100% отмечается «пульсом». */
+.chart-rings { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr)); gap: var(--space-3); }
+.chart-ring { margin: 0; display: flex; flex-direction: column; align-items: center; gap: var(--space-1); text-align: center; }
+.chart-ring__dial { position: relative; width: 5.25rem; height: 5.25rem; }
+.chart-ring__dial svg { width: 100%; height: 100%; }
+.chart-ring__value { stroke-linecap: round; animation: ring-in 900ms var(--ease-out) both; filter: drop-shadow(0 0 3px color-mix(in srgb, var(--accent) 55%, transparent)); }
+.chart-ring__percent { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 1.05rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.chart-ring--done .chart-ring__dial { animation: pop var(--duration-base) var(--ease-spring) 900ms both; }
+.chart-ring--done .chart-ring__percent { color: var(--success); }
+.chart-ring figcaption { display: flex; flex-direction: column; font-size: 0.8rem; font-weight: 600; }
+.chart-ring figcaption small { font-weight: 400; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+
+@keyframes draw { from { stroke-dashoffset: 1000; } to { stroke-dashoffset: 0; } }
+@keyframes spin-in { from { opacity: 0; transform: rotate(-90deg) scale(0.8); } }
+@keyframes ring-in { from { stroke-dasharray: 0 100; } }
+@keyframes beacon { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 50%, transparent); } 100% { box-shadow: 0 0 0 10px transparent; } }

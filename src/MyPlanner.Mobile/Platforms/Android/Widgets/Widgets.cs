@@ -23,6 +23,9 @@ public sealed class AndroidWidgetPublisher : IWidgetPublisher
             editor.PutString(TasksWidget.Key, snapshot.Tasks);
             editor.PutString(PrayerWidget.Key, snapshot.NextPrayer);
             editor.PutString(ScheduleWidget.Key, snapshot.DaySchedule);
+            editor.PutInt(DayProgressWidget.DoneKey, snapshot.DayDone);
+            editor.PutInt(DayProgressWidget.TotalKey, snapshot.DayTotal);
+            editor.PutString(DayProgressWidget.StampKey, snapshot.Stamp);
             editor.Apply();
         }
 
@@ -35,6 +38,7 @@ public sealed class AndroidWidgetPublisher : IWidgetPublisher
         Refresh<TasksWidget>(context, manager);
         Refresh<PrayerWidget>(context, manager);
         Refresh<ScheduleWidget>(context, manager);
+        Refresh<DayProgressWidget>(context, manager);
     }
 
     internal static void Render(Context context, AppWidgetManager manager, int[] ids, string key, string title, string route, string empty)
@@ -46,6 +50,26 @@ public sealed class AndroidWidgetPublisher : IWidgetPublisher
             views.SetTextViewText(Identifier(context, "widget_title", "id"), title);
             views.SetTextViewText(Identifier(context, "widget_body", "id"), text);
             views.SetOnClickPendingIntent(Identifier(context, "widget_root", "id"), NotificationPresenter.OpenIntent(context, route, id));
+            manager.UpdateAppWidget(id, views);
+        }
+    }
+
+    internal static void RenderProgress(Context context, AppWidgetManager manager, int[] ids)
+    {
+        var store = context.GetSharedPreferences(FileName, FileCreationMode.Private)!;
+        var done = store.GetInt(DayProgressWidget.DoneKey, 0);
+        var total = store.GetInt(DayProgressWidget.TotalKey, 0);
+        var stamp = store.GetString(DayProgressWidget.StampKey, null);
+        var count = total == 0 ? "Нет задач" : FormattableString.Invariant($"{done} из {total}");
+        var percent = total == 0 ? 0 : (int)Math.Round(100.0 * Math.Min(done, total) / total);
+
+        foreach (var id in ids)
+        {
+            using var views = new RemoteViews(context.PackageName, Identifier(context, "widget_progress", "layout"));
+            views.SetTextViewText(Identifier(context, "widget_count", "id"), count);
+            views.SetProgressBar(Identifier(context, "widget_progress", "id"), 100, percent, false);
+            views.SetTextViewText(Identifier(context, "widget_stamp", "id"), string.IsNullOrEmpty(stamp) ? "Откройте приложение" : stamp);
+            views.SetOnClickPendingIntent(Identifier(context, "widget_root", "id"), NotificationPresenter.OpenIntent(context, "", id));
             manager.UpdateAppWidget(id, views);
         }
     }
@@ -112,6 +136,24 @@ public sealed class ScheduleWidget : AppWidgetProvider
         if (context is not null && appWidgetManager is not null && appWidgetIds is not null)
         {
             AndroidWidgetPublisher.Render(context, appWidgetManager, appWidgetIds, Key, "Сегодня", "calendar", "Откройте приложение, чтобы обновить данные");
+        }
+    }
+}
+
+[BroadcastReceiver(Label = "Прогресс дня", Exported = true)]
+[IntentFilter(new[] { AppWidgetManager.ActionAppwidgetUpdate })]
+[MetaData("android.appwidget.provider", Resource = "@xml/widget_progress_info")]
+public sealed class DayProgressWidget : AppWidgetProvider
+{
+    internal const string DoneKey = "progress_done";
+    internal const string TotalKey = "progress_total";
+    internal const string StampKey = "progress_stamp";
+
+    public override void OnUpdate(Context? context, AppWidgetManager? appWidgetManager, int[]? appWidgetIds)
+    {
+        if (context is not null && appWidgetManager is not null && appWidgetIds is not null)
+        {
+            AndroidWidgetPublisher.RenderProgress(context, appWidgetManager, appWidgetIds);
         }
     }
 }

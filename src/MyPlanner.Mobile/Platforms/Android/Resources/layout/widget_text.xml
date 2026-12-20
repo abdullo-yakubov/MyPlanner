@@ -4,13 +4,13 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:padding="12dp"
-    android:background="#FF1F2937">
+    android:padding="16dp"
+    android:background="@drawable/widget_background">
   <TextView
       android:id="@+id/widget_title"
       android:layout_width="match_parent"
       android:layout_height="wrap_content"
-      android:textColor="#FF9CA3AF"
+      android:textColor="#FFB4BCFF"
       android:textSize="12sp"
       android:textStyle="bold" />
   <TextView

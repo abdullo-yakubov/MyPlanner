@@ -1,5 +1,5 @@
 <div class="state state--@Kind.ToString().ToLowerInvariant()" role="@(Kind == StateKind.Error ? "alert" : "status")">
-    <span class="state__icon"><Icon Name="@(Kind switch { StateKind.Error => "bolt", StateKind.Offline => "wifi-off", _ => "sparkles" })" /></span>
+    <span class="state__icon"><Icon Name="@(Icon ?? Kind switch { StateKind.Error => "bolt", StateKind.Offline => "wifi-off", _ => "sparkles" })" /></span>
     <h2 class="state__title">@Title</h2>
     @if (!string.IsNullOrEmpty(Message))
     {
@@ -8,6 +8,22 @@
     @if (OnRetry.HasDelegate)
     {
         <button type="button" class="button" @onclick="OnRetry">Повторить</button>
+    }
+    @if (!string.IsNullOrEmpty(ActionText))
+    {
+        @if (OnAction.HasDelegate)
+        {
+            <button type="button" class="button state__action" data-action="empty" @onclick="OnAction"><Icon Name="plus" /> @ActionText</button>
+        }
+        else if (!string.IsNullOrEmpty(ActionFor))
+        {
+            @* label for= ставит фокус в поле формы без JS: на телефоне сразу открывается клавиатура. *@
+            <label class="button state__action" data-action="empty" for="@ActionFor"><Icon Name="plus" /> @ActionText</label>
+        }
+        else if (!string.IsNullOrEmpty(ActionHref))
+        {
+            <a class="button state__action" data-action="empty" href="@ActionHref"><Icon Name="plus" /> @ActionText</a>
+        }
     }
 </div>
 
@@ -19,4 +35,17 @@
     [Parameter] public string? Message { get; set; }
 
     [Parameter] public EventCallback OnRetry { get; set; }
+
+    /// <summary>Иконка вместо стандартной для состояния.</summary>
+    [Parameter] public string? Icon { get; set; }
+
+    /// <summary>Текст основного действия пустого экрана. Действие задаётся одним из OnAction, ActionFor, ActionHref.</summary>
+    [Parameter] public string? ActionText { get; set; }
+
+    [Parameter] public EventCallback OnAction { get; set; }
+
+    /// <summary>id поля формы на этой же странице: действие ставит в него фокус.</summary>
+    [Parameter] public string? ActionFor { get; set; }
+
+    [Parameter] public string? ActionHref { get; set; }
 }

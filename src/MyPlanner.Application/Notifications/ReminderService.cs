@@ -167,7 +167,9 @@ public sealed partial class ReminderService(
 
         // Виджет не обновляется сам, поэтому дата данных всегда видна.
         var stamp = FormattableString.Invariant($"Обновлено {Local(now):dd.MM HH:mm}");
-        return new WidgetSnapshot($"{taskText}\n{stamp}", $"{prayerText}\n{stamp}", $"{scheduleText}\n{stamp}");
+        var progress = TaskViews.Progress(sources.Tasks, today, utc => DateOnly.FromDateTime(Local(utc)));
+        return new WidgetSnapshot(
+            $"{taskText}\n{stamp}", $"{prayerText}\n{stamp}", $"{scheduleText}\n{stamp}", progress.Done, progress.Total, stamp);
     }
 
     private DateOnly Today() => DateOnly.FromDateTime(Local(timeProvider.GetUtcNow()));

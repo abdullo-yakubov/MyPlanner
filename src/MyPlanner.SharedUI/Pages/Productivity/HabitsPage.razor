@@ -1,9 +1,9 @@
 @page "/habits"
 @using MyPlanner.Domain.Habits
 @inherits PlannerPage
+@inject IHapticFeedback Haptics
 @inject RecordService Records
 @inject TaskService Planner
-@inject IJSRuntime Js
 
 <header class="page-header">
     <h1>Привычки</h1>
@@ -48,7 +48,7 @@
 
 @if (_habits.Count == 0)
 {
-    <StateView Kind="StateKind.Empty" Title="Привычек пока нет" Message="Пропуски не штрафуются: серия просто начнётся заново." />
+    <StateView Kind="StateKind.Empty" Title="Привычек пока нет" Message="Пропуски не штрафуются: серия просто начнётся заново." Icon="flame" ActionText="Добавить привычку" ActionFor="habit-title" />
 }
 
 <ul class="tasks">
@@ -165,7 +165,7 @@
     private async Task ToggleAsync(Guid id, DateOnly date)
     {
         await ChangeAsync(id, h => h.Toggle(date, Planner.Today));
-        await Ui.VibrateAsync(Js);
+        Haptics.Confirm();
     }
 
     private Task PauseAsync(Guid id, string reason) => ChangeAsync(id, h => h.Pause(Planner.Today, reason));

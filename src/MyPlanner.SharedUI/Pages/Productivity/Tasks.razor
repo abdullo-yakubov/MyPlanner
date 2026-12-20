@@ -1,8 +1,8 @@
 @page "/tasks"
 @inherits PlannerPage
+@inject IHapticFeedback Haptics
 @inject TaskService Planner
 @inject TimeProvider Clock
-@inject IJSRuntime Js
 
 <header class="page-header">
     <h1>Задачи</h1>
@@ -100,7 +100,8 @@ else if (_items is null)
 }
 else if (_items.Count == 0)
 {
-    <StateView Kind="StateKind.Empty" Title="@EmptyTitle" Message="@EmptyMessage" />
+    <StateView Kind="StateKind.Empty" Title="@EmptyTitle" Message="@EmptyMessage" Icon="tasks"
+               ActionText="@(CanAddFromEmpty ? "Добавить задачу" : null)" OnAction="() => _sheetOpen = true" />
 }
 else
 {
@@ -236,7 +237,9 @@ else
         ? "Измените поиск или сбросьте фильтры."
         : _view is TaskView.Archive or TaskView.Trash or TaskView.Completed
             ? "Здесь появятся задачи, когда вы их завершите, заархивируете или удалите."
-            : "Нажмите «+», чтобы добавить первую задачу.";
+            : "Запишите первое дело — срок и теги распознаются из текста.";
+
+    private bool CanAddFromEmpty => !HasFilters && _view is not (TaskView.Archive or TaskView.Trash or TaskView.Completed);
 
     private TaskQuery CurrentQuery() => new(
         _view,
@@ -296,7 +299,7 @@ else
     private async Task CompleteAsync(Guid id)
     {
         await RunAsync(() => Planner.CompleteAsync(id, CancellationToken.None));
-        await Ui.VibrateAsync(Js);
+        Haptics.Confirm();
     }
 
     private Task PostponeAsync(Guid id) =>

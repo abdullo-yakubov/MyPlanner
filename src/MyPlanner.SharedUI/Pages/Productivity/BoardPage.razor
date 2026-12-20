@@ -1,5 +1,6 @@
 @page "/board"
 @inherits PlannerPage
+@inject IHapticFeedback Haptics
 @inject TaskService Planner
 
 <header class="page-header">
@@ -48,7 +49,7 @@
                             <button type="button" class="button button--ghost"
                                     @onclick="() => RunAsync(Planner.MoveToAsync(task.Id, PlanStatus.Todo, CancellationToken.None))">← Назад</button>
                             <button type="button" class="button" data-action="complete"
-                                    @onclick="() => RunAsync(Planner.CompleteAsync(task.Id, CancellationToken.None))">Готово</button>
+                                    @onclick="() => CompleteAsync(task.Id)">Готово</button>
                         }
                         else
                         {
@@ -88,6 +89,16 @@
     private async Task RunAsync(Task<Result<PlanTask>> operation)
     {
         Report(await operation);
+        await LoadAsync();
+    }
+
+    private async Task CompleteAsync(Guid id)
+    {
+        if (Report(await Planner.CompleteAsync(id, CancellationToken.None)))
+        {
+            Haptics.Confirm();
+        }
+
         await LoadAsync();
     }
 }

@@ -1,10 +1,13 @@
 using Bunit;
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using MyPlanner.Application;
 using MyPlanner.Application.Abstractions;
+using MyPlanner.Application.Device;
 using MyPlanner.Domain.Profile;
 using MyPlanner.Application.Planning;
 using MyPlanner.Application.Records;
+using MyPlanner.Domain.Habits;
 using MyPlanner.Domain.Planning;
 using Xunit;
 
@@ -14,6 +17,7 @@ public sealed class PlanningPageTests : BunitContext
 {
     private readonly InMemoryTaskStore _tasks = new();
     private readonly InMemoryFocusStore _sessions = new();
+    private readonly CountingHaptics _haptics = new();
 
     public PlanningPageTests()
     {
@@ -24,6 +28,7 @@ public sealed class PlanningPageTests : BunitContext
         Services.AddSingleton<IDocumentStore, InMemoryDocumentStore>();
         Services.AddSingleton<MyPlanner.Application.Integration.IJsonApiClient, OfflineApiClient>();
         Services.AddSingleton<MyPlanner.Application.Integration.IApiResponseCache, EmptyApiCache>();
+        Services.AddSingleton<IHapticFeedback>(_haptics);
         Services.AddApplication();
         JSInterop.Mode = JSRuntimeMode.Loose;
     }
@@ -100,6 +105,62 @@ public sealed class PlanningPageTests : BunitContext
         page.Find("input[data-card-toggle=timeline]").Change(false);
 
         page.WaitForAssertion(() => Assert.Empty(page.FindAll("[data-card=timeline]")));
+    }
+
+    [Fact]
+    public void Quick_focus_starts_a_session_and_opens_the_timer()
+    {
+        RegisterTodayServices();
+        var page = Render<Today>();
+
+        page.Find("button[data-action=quick-focus]").Click();
+
+        page.WaitForAssertion(() => Assert.EndsWith("/timer", Services.GetRequiredService<NavigationManager>().Uri, StringComparison.Ordinal));
+        var session = Assert.Single(_sessions.Items.Values);
+        Assert.True(session.IsActive);
+        Assert.Null(session.TaskId);
+        Assert.Equal(1, _haptics.Count);
+    }
+
+    [Fact]
+    public async Task Habit_streak_card_marks_a_habit_for_today()
+    {
+        RegisterTodayServices();
+        var records = Services.GetRequiredService<RecordService>();
+        var today = Services.GetRequiredService<TaskService>().Today;
+        var habit = Habit.Create("Зарядка", false, Enum.GetValues<DayOfWeek>(), today).Value;
+        await records.SaveAsync(habit, CancellationToken.None);
+
+        var page = Render<Today>();
+        Assert.Contains("Зарядка", page.Find("[data-card=streaks]").TextContent, StringComparison.Ordinal);
+
+        page.Find("button[data-action=mark-habit]").Click();
+
+        page.WaitForElement(".streak--done .streak__check");
+        var saved = (await records.ListAsync<Habit>(CancellationToken.None)).Value;
+        Assert.True(Assert.Single(saved).IsMarked(today));
+        Assert.Equal(1, _haptics.Count);
+    }
+
+    [Fact]
+    public void Empty_tasks_screen_opens_quick_add()
+    {
+        var page = Render<Tasks>();
+
+        page.WaitForElement("button[data-action=empty]").Click();
+
+        page.WaitForElement("#quick-input");
+    }
+
+    [Fact]
+    public void Empty_habits_screen_points_to_the_add_form()
+    {
+        var page = Render<HabitsPage>();
+
+        var action = page.WaitForElement("label[data-action=empty]");
+
+        Assert.Equal("habit-title", action.GetAttribute("for"));
+        Assert.NotNull(page.Find("#habit-title"));
     }
 
     [Fact]
@@ -184,6 +245,13 @@ public sealed class PlanningPageTests : BunitContext
     {
         Services.AddSingleton<IProfileStore, EmptyProfileStore>();
         Services.AddSingleton<IConnectivityService, OfflineConnectivity>();
+    }
+
+    private sealed class CountingHaptics : IHapticFeedback
+    {
+        public int Count { get; private set; }
+
+        public void Confirm() => Count++;
     }
 
     private sealed class EmptyProfileStore : IProfileStore

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:gravity="center_vertical"
+    android:padding="16dp"
+    android:background="@drawable/widget_background">
+  <TextView
+      android:id="@+id/widget_title"
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:text="Прогресс дня"
+      android:textColor="#FFB4BCFF"
+      android:textSize="12sp"
+      android:textStyle="bold" />
+  <TextView
+      android:id="@+id/widget_count"
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:layout_marginTop="4dp"
+      android:textColor="#FFFFFFFF"
+      android:textSize="26sp"
+      android:textStyle="bold" />
+  <ProgressBar
+      android:id="@+id/widget_progress"
+      style="?android:attr/progressBarStyleHorizontal"
+      android:layout_width="match_parent"
+      android:layout_height="10dp"
+      android:layout_marginTop="8dp"
+      android:max="100"
+      android:progressDrawable="@drawable/widget_progress_bar" />
+  <TextView
+      android:id="@+id/widget_stamp"
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:layout_marginTop="8dp"
+      android:textColor="#FF9CA3AF"
+      android:textSize="11sp" />
+</LinearLayout>

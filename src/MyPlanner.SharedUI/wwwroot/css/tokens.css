@@ -1,0 +1,126 @@
+/* MyPlanner Aurora — Токены: палитра, темы, тона карточек. Подключается из app.css. */
+
+:root {
+    --color-ink: #070b16;
+    --color-midnight: #0b1220;
+    --color-deep-navy: #131c2e;
+    --color-indigo: #5b6cff;
+    --color-violet: #8b5cf6;
+    --color-emerald: #10b981;
+    --color-amber: #f59e0b;
+    --color-rose: #f43f5e;
+    --color-cloud: #f4f6fb;
+
+    --space-1: 0.25rem;
+    --space-2: 0.5rem;
+    --space-3: 0.75rem;
+    --space-4: 1rem;
+    --space-5: 1.25rem;
+    --space-6: 1.5rem;
+    --radius-sm: 0.75rem;
+    --radius-md: 1rem;
+    --radius-lg: 1.5rem;
+    --radius-pill: 999px;
+    --touch-target: 48px;
+    --nav-height: 4.25rem;
+    --duration-fast: 160ms;
+    --duration-base: 280ms;
+    --duration-slow: 600ms;
+    --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/* Светлая тема — значения по умолчанию. */
+.app {
+    --bg: var(--color-cloud);
+    --bg-glow-1: rgb(91 108 255 / 14%);
+    --bg-glow-2: rgb(139 92 246 / 10%);
+    --surface: #ffffff;
+    --surface-2: #eef1f8;
+    --surface-glass: rgb(255 255 255 / 78%);
+    --text: #0b1220;
+    --text-muted: #55627a;
+    --border: #e3e8f2;
+    --accent: #4b5cf0;
+    --accent-2: var(--color-violet);
+    --accent-gradient: linear-gradient(135deg, #4b5cf0 0%, #8b5cf6 100%);
+    --on-accent: #ffffff;
+    --success: #047857;
+    --danger: #be123c;
+    --warning: #b45309;
+    --shadow-sm: 0 1px 2px rgb(15 23 42 / 6%), 0 2px 8px rgb(15 23 42 / 4%);
+    --shadow-md: 0 4px 12px rgb(15 23 42 / 8%), 0 12px 32px rgb(15 23 42 / 6%);
+    --shadow-glow: 0 8px 24px rgb(75 92 240 / 35%);
+    /* Глубина: блик по верхней кромке + многослойная тень. */
+    --highlight: rgb(255 255 255 / 95%);
+    --elev-1: inset 0 1px 0 var(--highlight), 0 1px 2px rgb(15 23 42 / 6%), 0 8px 20px -8px rgb(15 23 42 / 14%);
+    --elev-2: inset 0 1px 0 var(--highlight), 0 2px 4px rgb(15 23 42 / 6%), 0 18px 36px -12px rgb(15 23 42 / 22%);
+    --inset-well: inset 0 1px 3px rgb(15 23 42 / 12%);
+    color-scheme: light;
+}
+
+.app[data-theme="dark"] {
+    --highlight: rgb(255 255 255 / 7%);
+    --elev-1: inset 0 1px 0 var(--highlight), 0 1px 2px rgb(0 0 0 / 35%), 0 10px 24px -10px rgb(0 0 0 / 55%);
+    --elev-2: inset 0 1px 0 var(--highlight), 0 2px 6px rgb(0 0 0 / 35%), 0 22px 44px -14px rgb(0 0 0 / 65%);
+    --inset-well: inset 0 1px 3px rgb(0 0 0 / 45%);
+    --bg: var(--color-ink);
+    --bg-glow-1: rgb(91 108 255 / 22%);
+    --bg-glow-2: rgb(139 92 246 / 16%);
+    --surface: var(--color-deep-navy);
+    --surface-2: #1b2640;
+    --surface-glass: rgb(19 28 46 / 72%);
+    --text: #f1f4fb;
+    --text-muted: #a3b0c8;
+    --border: rgb(148 163 184 / 14%);
+    --accent: #8a98ff;
+    --accent-2: #b794ff;
+    --accent-gradient: linear-gradient(135deg, #5b6cff 0%, #9b6bff 100%);
+    --on-accent: #ffffff;
+    --success: #34d399;
+    --danger: #fda4af;
+    --warning: #fbbf24;
+    --shadow-sm: 0 1px 2px rgb(0 0 0 / 30%);
+    --shadow-md: 0 8px 28px rgb(0 0 0 / 35%);
+    --shadow-glow: 0 8px 28px rgb(91 108 255 / 45%);
+    color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+    .app[data-theme="system"] {
+        --highlight: rgb(255 255 255 / 7%);
+        --elev-1: inset 0 1px 0 var(--highlight), 0 1px 2px rgb(0 0 0 / 35%), 0 10px 24px -10px rgb(0 0 0 / 55%);
+        --elev-2: inset 0 1px 0 var(--highlight), 0 2px 6px rgb(0 0 0 / 35%), 0 22px 44px -14px rgb(0 0 0 / 65%);
+        --inset-well: inset 0 1px 3px rgb(0 0 0 / 45%);
+        --bg: var(--color-ink);
+        --bg-glow-1: rgb(91 108 255 / 22%);
+        --bg-glow-2: rgb(139 92 246 / 16%);
+        --surface: var(--color-deep-navy);
+        --surface-2: #1b2640;
+        --surface-glass: rgb(19 28 46 / 72%);
+        --text: #f1f4fb;
+        --text-muted: #a3b0c8;
+        --border: rgb(148 163 184 / 14%);
+        --accent: #8a98ff;
+        --accent-2: #b794ff;
+        --accent-gradient: linear-gradient(135deg, #5b6cff 0%, #9b6bff 100%);
+        --on-accent: #ffffff;
+        --success: #34d399;
+        --danger: #fda4af;
+        --warning: #fbbf24;
+        --shadow-sm: 0 1px 2px rgb(0 0 0 / 30%);
+        --shadow-md: 0 8px 28px rgb(0 0 0 / 35%);
+        --shadow-glow: 0 8px 28px rgb(91 108 255 / 45%);
+        color-scheme: dark;
+    }
+}
+
+/* Цветовые тона карточек и плиток. */
+.tone-blue { --tone: #4f7cff; }
+.tone-violet { --tone: #8b5cf6; }
+.tone-emerald { --tone: #10b981; }
+.tone-amber { --tone: #f59e0b; }
+.tone-rose { --tone: #f43f5e; }
+.tone-teal { --tone: #14b8a6; }
+.tone-sky { --tone: #0ea5e9; }
+.tone-slate { --tone: #64748b; }

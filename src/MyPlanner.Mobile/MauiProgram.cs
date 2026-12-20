@@ -33,6 +33,7 @@ public static class MauiProgram
         builder.Services.AddSingleton<IWidgetPublisher, AndroidWidgetPublisher>();
         builder.Services.AddSingleton<IFileTransfer, AndroidFileTransfer>();
         builder.Services.AddSingleton<ISpeechInput, AndroidSpeechInput>();
+        builder.Services.AddSingleton<IHapticFeedback, AndroidHapticFeedback>();
 
         var app = builder.Build();
 
